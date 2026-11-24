@@ -111,16 +111,34 @@ def approve_user(email: str, *, by: str, role: str = "cataloger") -> None:
             "   approved_at=excluded.approved_at, approved_by=excluded.approved_by",
             (email, role, now, now, by),
         )
-    audit_event("auth.approved", user=email)
+    audit_event("auth.approved", user=email, actor=by)
+
+
+def approve_existing_user(email: str, *, by: str) -> bool:
+    """Approve an existing user only when they are not already approved."""
+    email = email.strip().lower()
+    now = _now()
+    with db.connect() as conn:
+        changed = conn.execute(
+            "UPDATE users SET status='approved', approved_at=?, approved_by=?"
+            " WHERE email=? AND status<>'approved'",
+            (now, by, email),
+        ).rowcount
+    if changed:
+        audit_event("auth.approved", user=email, actor=by)
+    return bool(changed)
 
 
 def revoke_user(email: str, *, by: str) -> None:
     email = email.strip().lower()
     with db.connect() as conn:
-        conn.execute(
-            "UPDATE users SET status='revoked' WHERE email=?", (email,)
+        changed = conn.execute(
+            "UPDATE users SET status='revoked'"
+            " WHERE email=? AND status<>'revoked'",
+            (email,),
         )
-    audit_event("auth.revoked", user=email)
+    if changed.rowcount:
+        audit_event("auth.revoked", user=email, actor=by)
 
 
 def set_role(email: str, role: str, *, by: str) -> None:
@@ -128,10 +146,12 @@ def set_role(email: str, role: str, *, by: str) -> None:
         raise ValueError(f"unknown role: {role!r}")
     email = email.strip().lower()
     with db.connect() as conn:
-        conn.execute(
-            "UPDATE users SET role=? WHERE email=?", (role, email)
+        changed = conn.execute(
+            "UPDATE users SET role=? WHERE email=? AND role<>?",
+            (role, email, role),
         )
-    audit_event("auth.role_changed", user=email)
+    if changed.rowcount:
+        audit_event("auth.role_changed", user=email, actor=by)
 
 
 def list_users() -> list[dict]:
@@ -160,17 +180,24 @@ def list_domains() -> list[str]:
 def add_domain(domain: str, *, by: str) -> None:
     domain = domain.strip().lower()
     with db.connect() as conn:
-        conn.execute(
+        changed = conn.execute(
             "INSERT OR IGNORE INTO allowed_domains(domain, added_at, added_by)"
             " VALUES (?, ?, ?)",
             (domain, _now(), by),
         )
-    audit_event("auth.domain_added", user=by)
+    if changed.rowcount:
+        audit_event("auth.domain_added", user=by, actor=by, domain=domain)
 
 
 def remove_domain(domain: str, *, by: str) -> None:
     with db.connect() as conn:
-        conn.execute(
+        changed = conn.execute(
             "DELETE FROM allowed_domains WHERE domain=?", (domain.strip().lower(),)
         )
-    audit_event("auth.domain_removed", user=by)
+    if changed.rowcount:
+        audit_event(
+            "auth.domain_removed",
+            user=by,
+            actor=by,
+            domain=domain.strip().lower(),
+        )

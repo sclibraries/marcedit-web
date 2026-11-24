@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Admin access",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["users", "domains"],
+  "properties": {
+    "users": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "email", "role", "status", "created_at", "approved_at",
+          "approved_by", "from_settings"
+        ],
+        "properties": {
+          "email": {"type": "string", "format": "email"},
+          "role": {"enum": ["admin", "cataloger"]},
+          "status": {"enum": ["approved", "pending", "revoked"]},
+          "created_at": {"type": "string"},
+          "approved_at": {"type": ["string", "null"]},
+          "approved_by": {"type": ["string", "null"]},
+          "from_settings": {"type": "boolean"}
+        }
+      }
+    },
+    "domains": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["domain", "from_settings"],
+        "properties": {
+          "domain": {"type": "string"},
+          "from_settings": {"type": "boolean"}
+        }
+      }
+    }
+  }
+}

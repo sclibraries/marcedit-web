@@ -1,6 +1,16 @@
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
+from jsonschema import Draft202012Validator, FormatChecker
 import pytest
+
+from marcedit_web.lib import db
+
+
+PROXY_SECRET = "synthetic-proxy-secret-" + "s" * 64
+ORIGIN = "https://api.example.invalid"
 
 
 STORAGE_SETTINGS = (
@@ -33,3 +43,41 @@ def configure_dev(monkeypatch, tmp_path):
         monkeypatch.delenv("MARCEDIT_WEB_PORT", raising=False)
 
     return configure
+
+
+def _configure_proxy(monkeypatch, configure_dev, data_root):
+    configure_dev(data_root, public_url=ORIGIN + "/marcedit-next/")
+    monkeypatch.setenv("MARCEDIT_WEB_DEV_USER", "0")
+    monkeypatch.setenv("MARCEDIT_WEB_PROD", "1")
+    monkeypatch.setenv("MARCEDIT_WEB_PROXY_SECRET", PROXY_SECRET)
+
+
+def _proxy_headers(email):
+    return {
+        "X-MarcEdit-User": email,
+        "X-MarcEdit-Proxy-Attestation": PROXY_SECRET,
+        "Origin": ORIGIN,
+        "X-MarcEdit-Request": email.lower(),
+    }
+
+
+def _add_user(email, status="approved", role="cataloger"):
+    with db.connect() as conn:
+        conn.execute(
+            "INSERT INTO users(email, role, status, created_at) VALUES (?, ?, ?, ?)",
+            (email, role, status, "2026-11-24T00:00:00Z"),
+        )
+
+
+def _validate_response(response, schema_name):
+    path = (
+        Path(__file__).parents[2]
+        / "marcedit_web"
+        / "schemas"
+        / "api"
+        / schema_name
+    )
+    schema = json.loads(path.read_text(encoding="utf-8"))
+    Draft202012Validator(schema, format_checker=FormatChecker()).validate(
+        response.get_json()
+    )
