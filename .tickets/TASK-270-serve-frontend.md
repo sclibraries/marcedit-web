@@ -1,6 +1,6 @@
 Title: Serve the frontend build from Flask
 
-Status: Ready
+Status: Completed
 Size: S
 Tier: normal — changes what the API answers for non-API paths; no new dependencies
 Milestone: M2 — R1
@@ -75,7 +75,14 @@ Verification:
   `python:3.9-slim` without Streamlit, deploy-file tests.
 
 Handoff:
--
+- Head 8c5b3cb, merged 2026-11-30. `static.py` serves the build from a NotFound
+  handler; header split on a served-file flag. Gates: tests/api 90 passed;
+  full suite 2862 passed / 35 skipped; API on python:3.9-slim 90 passed;
+  deploy files 45 passed. Private handoff: coordination handoffs/TASK-270.md.
 
 Review:
--
+- Orchestrator: matches the ticket, 3 files, 5 tests (19 cases), no existing
+  test changed. Served TASK-276's build under waitress at /marcedit-next/:
+  deep link, assets, headers and the marked 404 all correct.
+- `/marcedit-next` without the trailing slash renders blank: Apache redirect in
+  TASK-274.
