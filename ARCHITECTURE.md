@@ -44,7 +44,9 @@ Browser ──► Apache + mod_shib (libtools2.smith.edu/marcedit-web)
 ```
 marcedit_web/
   App.py      entrypoint: page config, navigation, access gate
-  api/        independent Flask API service (not in production yet)
+  api/        independent Flask API service (not in production yet); also
+              serves the built frontend (MARCEDIT_WEB_FRONTEND_DIST, default
+              frontend/dist) for non-API paths
   views/      page scripts registered by App.py (not auto-discovered)
   render/     Streamlit UI for each workflow
   lib/        deterministic logic, storage, security; testable without Streamlit
