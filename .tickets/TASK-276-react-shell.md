@@ -1,6 +1,6 @@
 Title: React shell and frontend toolchain
 
-Status: In-Review
+Status: In-Progress
 Size: M
 Tier: major — new dependencies (approved with the R1 plan, owner 2026-11-24; plan-checked as TASK-270, runs/TASK-270/01-verify.*)
 Milestone: M2 — R1
