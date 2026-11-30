@@ -2,60 +2,24 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 import json
-from pathlib import Path
 import threading
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 from flask import g, jsonify, request
-from jsonschema import Draft202012Validator, FormatChecker
 import pytest
 from waitress import create_server
 
 from marcedit_web.api import create_app
 from marcedit_web.lib import authz, db
-
-
-PROXY_SECRET = "synthetic-proxy-secret-" + "s" * 64
-ORIGIN = "https://api.example.invalid"
-
-
-def _configure_proxy(monkeypatch, configure_dev, data_root):
-    configure_dev(data_root, public_url=ORIGIN + "/marcedit-next/")
-    monkeypatch.setenv("MARCEDIT_WEB_DEV_USER", "0")
-    monkeypatch.setenv("MARCEDIT_WEB_PROD", "1")
-    monkeypatch.setenv("MARCEDIT_WEB_PROXY_SECRET", PROXY_SECRET)
-
-
-def _proxy_headers(email):
-    return {
-        "X-MarcEdit-User": email,
-        "X-MarcEdit-Proxy-Attestation": PROXY_SECRET,
-        "Origin": ORIGIN,
-        "X-MarcEdit-Request": email.lower(),
-    }
-
-
-def _add_user(email, status="approved", role="cataloger"):
-    with db.connect() as conn:
-        conn.execute(
-            "INSERT INTO users(email, role, status, created_at) VALUES (?, ?, ?, ?)",
-            (email, role, status, "2026-11-24T00:00:00Z"),
-        )
-
-
-def _validate_response(response, schema_name):
-    path = (
-        Path(__file__).parents[2]
-        / "marcedit_web"
-        / "schemas"
-        / "api"
-        / schema_name
-    )
-    schema = json.loads(path.read_text(encoding="utf-8"))
-    Draft202012Validator(schema, format_checker=FormatChecker()).validate(
-        response.get_json()
-    )
+from tests.api.conftest import (
+    ORIGIN,
+    PROXY_SECRET,
+    _add_user,
+    _configure_proxy,
+    _proxy_headers,
+    _validate_response,
+)
 
 
 @pytest.mark.parametrize(
@@ -173,7 +137,6 @@ def test_me_reports_each_access_decision(
         "email": email,
         "outcome": outcome,
         "role": expected_role,
-        "version": 1,
     }
     _validate_response(response, "me.schema.json")
 

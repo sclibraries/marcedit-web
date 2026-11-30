@@ -10,6 +10,5 @@ def get_me():
             "email": access.email,
             "outcome": access.outcome,
             "role": access.role,
-            "version": 1,
         }
     )

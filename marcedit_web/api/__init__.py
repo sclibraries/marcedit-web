@@ -14,7 +14,7 @@ from urllib.parse import urlsplit
 from flask import Flask, jsonify
 from werkzeug.exceptions import HTTPException
 
-from marcedit_web.api import access, me
+from marcedit_web.api import access, admin, me
 from marcedit_web.lib import db, identity, runmode
 
 
@@ -219,6 +219,10 @@ def create_app() -> Flask:
         status = error.code or 500
         return _error("http-error", "The request could not be completed.", status)
 
+    @app.errorhandler(admin.AdminError)
+    def admin_error(error):
+        return _error(error.code, error.message, error.status)
+
     @app.errorhandler(Exception)
     def unexpected_error(exception):
         logger.exception("Unhandled API exception")
@@ -239,5 +243,41 @@ def create_app() -> Flask:
         return jsonify({"ok": healthy}), 200 if healthy else 503
 
     app.add_url_rule("/api/v1/me", endpoint="me", view_func=me.get_me, methods=["GET"])
+    app.add_url_rule(
+        "/api/v1/admin/access",
+        endpoint="admin_access",
+        view_func=admin.get_access,
+        methods=["GET"],
+    )
+    app.add_url_rule(
+        "/api/v1/admin/users/approve",
+        endpoint="admin_approve_user",
+        view_func=admin.approve_user,
+        methods=["POST"],
+    )
+    app.add_url_rule(
+        "/api/v1/admin/users/revoke",
+        endpoint="admin_revoke_user",
+        view_func=admin.revoke_user,
+        methods=["POST"],
+    )
+    app.add_url_rule(
+        "/api/v1/admin/users/role",
+        endpoint="admin_set_user_role",
+        view_func=admin.set_user_role,
+        methods=["POST"],
+    )
+    app.add_url_rule(
+        "/api/v1/admin/domains/add",
+        endpoint="admin_add_domain",
+        view_func=admin.add_domain,
+        methods=["POST"],
+    )
+    app.add_url_rule(
+        "/api/v1/admin/domains/remove",
+        endpoint="admin_remove_domain",
+        view_func=admin.remove_domain,
+        methods=["POST"],
+    )
 
     return app

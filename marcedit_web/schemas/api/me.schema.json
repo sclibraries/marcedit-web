@@ -3,7 +3,7 @@
   "title": "Smith Metadata Studio API identity",
   "type": "object",
   "additionalProperties": false,
-  "required": ["email", "outcome", "role", "version"],
+  "required": ["email", "outcome", "role"],
   "properties": {
     "email": {"type": "string", "format": "email"},
     "outcome": {"enum": ["approved", "pending", "revoked"]},
@@ -12,7 +12,6 @@
         {"enum": ["admin", "cataloger"]},
         {"type": "null"}
       ]
-    },
-    "version": {"const": 1}
+    }
   }
 }
