@@ -11,10 +11,10 @@ import sqlite3
 from typing import Optional
 from urllib.parse import urlsplit
 
-from flask import Flask, jsonify
+from flask import Flask, g, jsonify, request
 from werkzeug.exceptions import HTTPException
 
-from marcedit_web.api import access, admin, me
+from marcedit_web.api import access, admin, me, static
 from marcedit_web.lib import db, identity, runmode
 
 
@@ -199,15 +199,28 @@ def create_app() -> Flask:
         _refuse("The database schema is newer than this API supports.")
 
     db.init_schema()
-    app = Flask(__name__)
+    default_frontend_dist = Path(__file__).resolve().parents[2] / "frontend" / "dist"
+    frontend_dist = Path(
+        os.environ.get("MARCEDIT_WEB_FRONTEND_DIST") or default_frontend_dist
+    )
+    app = Flask(__name__, static_folder=None)
     app.config["API_PORT"] = settings.port
     app.config["API_URL_PREFIX"] = settings.url_prefix
     app.config["PUBLIC_ORIGIN"] = settings.origin
 
     @app.after_request
     def add_response_headers(response):
-        response.headers["X-MarcEdit-Api"] = "1"
-        response.headers["Cache-Control"] = "no-store"
+        if getattr(g, "frontend_file_served", False):
+            response.headers.pop("X-MarcEdit-Api", None)
+            response.headers.pop("Cache-Control", None)
+            response.headers["Cache-Control"] = (
+                "public, max-age=31536000, immutable"
+                if request.path.startswith("/assets/")
+                else "no-cache"
+            )
+        else:
+            response.headers["X-MarcEdit-Api"] = "1"
+            response.headers["Cache-Control"] = "no-store"
         response.headers["Content-Security-Policy"] = (
             "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'"
         )
@@ -218,6 +231,8 @@ def create_app() -> Flask:
     def http_error(error):
         status = error.code or 500
         return _error("http-error", "The request could not be completed.", status)
+
+    static.register_not_found_handler(app, frontend_dist, http_error)
 
     @app.errorhandler(admin.AdminError)
     def admin_error(error):
