@@ -1,6 +1,6 @@
 Title: Admin API
 
-Status: In-Review
+Status: Completed
 Size: M
 Tier: major — who may use the app
 Milestone: M2 — R1
@@ -65,7 +65,10 @@ Plan:
 3. Parametrized access test.
 
 Handoff:
--
+- Head 6d8244d, merged as 716834c. Gates: full suite in marcedit-web:r1 2843 passed / 35 skipped;
+  API tests without Streamlit 71 passed; host deploy tests 45 passed. Private handoff:
+  marcedit-web-coordination/handoffs/TASK-269.md.
 
 Review:
--
+- Meets the acceptance tests. Moved to TASK-272: plain messages for 400/404 errors, and tests for 404 on
+  revoke/role and an extra field on role/domain requests. Noted for later: very deeply nested JSON gives a 500.
