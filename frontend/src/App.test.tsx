@@ -51,13 +51,22 @@ it('shows only an API-verified identity and keeps Home navigation available', as
   render(<App />);
   await act(async () => { await Promise.resolve(); });
   expect(screen.getByRole('link', { name: 'Home' })).toBeTruthy();
+  expect(within(screen.getByRole('main')).getByRole('heading', { name: 'Home' })).toBeTruthy();
   expect(screen.queryByText(email)).toBeNull();
+
+  cleanup();
+  fetchMock.mockResolvedValueOnce(apiResponse(403, '1', { email }));
+  render(<App />);
+  await act(async () => { await Promise.resolve(); });
+  expect(screen.queryByText(email)).toBeNull();
+  expect(within(screen.getByRole('main')).getByRole('heading', { name: 'Home' })).toBeTruthy();
 
   cleanup();
   fetchMock.mockRejectedValueOnce(new Error('API unavailable'));
   render(<App />);
   await act(async () => { await Promise.resolve(); });
   expect(screen.getByRole('link', { name: 'Home' })).toBeTruthy();
+  expect(within(screen.getByRole('main')).getByRole('heading', { name: 'Home' })).toBeTruthy();
   expect(screen.queryByText(email)).toBeNull();
 
   cleanup();
@@ -67,4 +76,11 @@ it('shows only an API-verified identity and keeps Home navigation available', as
   await act(async () => { await Promise.resolve(); });
   expect(screen.getByRole('heading', { name: 'Page not found' })).toBeTruthy();
   expect(screen.getByRole('link', { name: 'Home' })).toBeTruthy();
+
+  cleanup();
+  window.history.replaceState({}, '', '/marcedit-next');
+  fetchMock.mockRejectedValueOnce(new Error('API unavailable'));
+  render(<App />);
+  await act(async () => { await Promise.resolve(); });
+  expect(within(screen.getByRole('main')).getByRole('heading', { name: 'Home' })).toBeTruthy();
 });

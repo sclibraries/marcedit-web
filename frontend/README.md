@@ -5,8 +5,15 @@ requests to the local Flask API on port 8503.
 
 ## Local development
 
-From the repository root, start the API in one terminal after installing its
-Python dependencies and creating the API virtual environment:
+From the repository root, create the API virtual environment and install its
+dependencies from `requirements-api.txt`:
+
+```sh
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements-api.txt
+```
+
+Then start the API in one terminal:
 
 ```sh
 MARCEDIT_WEB_DATA_ROOT="$(mktemp -d /tmp/marcedit-web-data.XXXXXX)" \
