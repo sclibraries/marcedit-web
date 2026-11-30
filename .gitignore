@@ -81,3 +81,6 @@ data/uploads/
 
 # Production environment variables (systemd EnvironmentFile)
 .env
+
+# Frontend dependencies
+frontend/node_modules/
