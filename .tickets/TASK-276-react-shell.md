@@ -1,6 +1,6 @@
 Title: React shell and frontend toolchain
 
-Status: In-Review
+Status: Completed
 Size: M
 Tier: major — new dependencies (approved with the R1 plan, owner 2026-11-24; plan-checked as TASK-270, runs/TASK-270/01-verify.*)
 Milestone: M2 — R1
@@ -93,7 +93,17 @@ Plan:
 4. CI job, README, `.gitignore`.
 
 Handoff:
--
+- Head 3dc4427 (build c593b88 + fix round 1), merged 2026-12-01. Gates on the
+  merge with main (7cb0d46): full suite 2862 passed / 35 skipped; API on
+  python:3.9-slim 90 passed; deploy files 45 passed; frontend in node:24-slim
+  (npm ci, typecheck, types:check, test, build). Private handoffs:
+  coordination handoffs/TASK-276.md, TASK-276-fr1.md.
 
 Review:
--
+- Orchestrator: matches the ticket; browser check under waitress (deep link,
+  CSP, prefixed assets, email, focus, 1280 px) passed.
+- Code review (Astra + Fable): one BLOCKING confirmed (no marked non-200 case
+  in the test), fixed in round 1 with the no-slash basename and README venv
+  steps. Rejected: generated file names (`me.ts`), out-of-tree `$ref` (none
+  exist). Note for TASK-271/272: hand-written CSS is unlayered and will beat
+  Tailwind utilities.

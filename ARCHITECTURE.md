@@ -52,6 +52,8 @@ marcedit_web/
   lib/        deterministic logic, storage, security; testable without Streamlit
   ops/        operational CLIs: health, deploy, backup, maintenance, worker
   schemas/    JSON Schemas and compiler contracts
+frontend/     React + TypeScript shell (Vite, base /marcedit-next/); API types
+              generated from schemas/api/ into src/api/generated/ (drift-checked)
 ```
 
 Dependency direction: `views → render → lib`, `ops → lib`, and
@@ -226,7 +228,9 @@ These are flagged, not yet ticketed:
 
 - `tests/` is flat; `tests/conftest.py` redirects every data root to
   `tmp_path`.
-- CI: `.github/workflows/test.yml` runs `pytest -ra` on Python 3.9.
+- CI: `.github/workflows/test.yml` runs `pytest -ra` on Python 3.9, the
+  API tests in `python:3.9-slim` without Streamlit, and the frontend
+  (`npm ci`, typecheck, types:check, test, build) on Node 24.
 - Locally, run the suite in Docker (commands in `AGENTS.md`).
   Deploy-file tests run on the host.
 
