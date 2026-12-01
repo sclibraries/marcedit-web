@@ -1,10 +1,10 @@
 Title: API client that sorts every API answer
 
-Status: In-Review
+Status: Completed
 Size: S
 Tier: major — auth: decides when a change counts as saved or the sign-in as ended
 Milestone: M2 — R1
-Base: (set when Ready: the `main` commit that marks this ticket Ready)
+Base: 020368f
 Branch: codex/TASK-271
 Contract: docs/superpowers/specs/2026-11-24-r1-sign-in-second-service.md (local-only), "Session expiry (client)"
 
@@ -71,7 +71,18 @@ Plan:
 - (S)
 
 Handoff:
--
+- Head efd9c9b (build a2a1412 + fix round 1), merged 2026-12-01. Gates on it
+  (main unchanged since the base): full suite 2862 passed / 35 skipped; API
+  on python:3.9-slim 90 passed; deploy files 45 passed; frontend in
+  node:24-slim (npm ci, typecheck, types:check, 18 tests, build). Private
+  handoffs: coordination handoffs/TASK-271.md, TASK-271-fr1.md.
 
 Review:
--
+- Plan check (Astra + Neon) found 18 gaps; the ticket was split (TASK-277 is
+  the access gate) and the owner decided marked 401 `signed-out` = sign-in
+  ended (contract amended).
+- Code review (Astra + Neon): two BLOCKING weak tests (marked 500 fixture,
+  send-once without a lost response) and three SHOULD FIX items (null `/me`,
+  wrong-typed error fields, header email equal to body email), fixed in round 1.
+  Rejected: missing In-Progress commit (the prompt asked for one commit);
+  `apiGet` as a wrapper. Note: empty error strings are accepted.
