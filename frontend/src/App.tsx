@@ -29,7 +29,7 @@ export default function App() {
 
     async function loadIdentity() {
       const result = await apiGet<SmithMetadataStudioAPIIdentity>('me');
-      if (active && result.kind === 'saved' && typeof result.data.email === 'string') {
+      if (active && result.kind === 'saved' && typeof result.data?.email === 'string') {
         setEmail(result.data.email);
       }
     }

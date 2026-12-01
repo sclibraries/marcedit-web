@@ -83,7 +83,12 @@ const sortingCases: Array<{
   },
   {
     name: 'marked 500 is unknown',
-    response: apiResponse(500, '1', {}),
+    response: apiResponse(500, '1', errorBody('server-error', 'Server error')),
+    expected: { kind: 'unknown' },
+  },
+  {
+    name: 'marked 403 with wrongly typed error fields is unknown',
+    response: apiResponse(403, '1', { error: { code: 403, message: null } }),
     expected: { kind: 'unknown' },
   },
   {
@@ -130,15 +135,20 @@ it.each([
   },
   {
     name: 'unknown',
-    response: apiResponse(503, '1', null),
+    rejects: true,
     expected: { kind: 'unknown' },
   },
-])('sends a change once as JSON when it is $name', async ({ response, expected }) => {
+])('sends a change once as JSON when it is $name', async ({ response, rejects, expected }) => {
   vi.stubEnv('BASE_URL', '/marcedit-next/');
-  const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(response as Response);
+  const fetchMock = vi.fn<typeof fetch>();
+  if (rejects) {
+    fetchMock.mockRejectedValue(new Error('Network failure'));
+  } else {
+    fetchMock.mockResolvedValue(response as Response);
+  }
   vi.stubGlobal('fetch', fetchMock);
   const openedAs = 'cataloger@example.invalid';
-  const body = { email: openedAs, role: 'cataloger' };
+  const body = { email: 'other-cataloger@example.invalid', role: 'cataloger' };
 
   await expect(apiChange('admin/users', body, openedAs)).resolves.toEqual(expected);
 
