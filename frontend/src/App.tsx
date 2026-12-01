@@ -1,9 +1,7 @@
 import { useEffect, useState } from 'react';
 import { BrowserRouter, Link, Route, Routes } from 'react-router-dom';
-
-type IdentityResponse = {
-  email?: unknown;
-};
+import { apiGet } from './api/client';
+import type { SmithMetadataStudioAPIIdentity } from './api/generated/me';
 
 function Home() {
   return (
@@ -30,22 +28,9 @@ export default function App() {
     let active = true;
 
     async function loadIdentity() {
-      try {
-        const response = await fetch(import.meta.env.BASE_URL + 'api/v1/me', {
-          redirect: 'manual',
-          cache: 'no-store',
-          credentials: 'same-origin',
-        });
-        if (response.status !== 200 || response.headers.get('X-MarcEdit-Api') !== '1') {
-          return;
-        }
-
-        const body = (await response.json()) as IdentityResponse;
-        if (active && typeof body?.email === 'string') {
-          setEmail(body.email);
-        }
-      } catch {
-        // The shell remains useful if the API is unavailable or returns invalid JSON.
+      const result = await apiGet<SmithMetadataStudioAPIIdentity>('me');
+      if (active && result.kind === 'saved' && typeof result.data?.email === 'string') {
+        setEmail(result.data.email);
       }
     }
 
