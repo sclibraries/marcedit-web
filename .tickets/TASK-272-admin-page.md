@@ -13,7 +13,7 @@ Why:
 
 Scope:
 - `/admin`: waiting people first, then people, then domains, over TASK-269's
-  routes and TASK-271's client. Shown in the sidebar to admins only.
+  routes, TASK-271's client and TASK-277's access state. Shown in the sidebar to admins only.
 - Entries from the settings say so and have no remove, revoke or demote button.
 - Removing your own admin role or access asks first.
 
@@ -32,6 +32,10 @@ Acceptance tests:
 - A refused change shows its message beside that row and leaves the rest
   usable.
 - Removing your own admin role asks first, then leaves the page.
+- An `unknown` result shows "We couldn't confirm whether this was saved." beside
+  that change (never "not saved": the first request may still finish), and the
+  list is loaded again from `/admin/access` before any change can be sent
+  again (contract "Session expiry", host acceptance 6).
 - The orchestrator uses it by keyboard in a browser.
 
 Verification:
