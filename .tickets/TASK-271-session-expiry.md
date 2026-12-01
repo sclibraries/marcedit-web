@@ -33,7 +33,7 @@ Scope:
     and `revoked` show their message and nothing else;
   - session ended: the page stays mounted but covered by a dialog — "Your
     sign-in ended. This change was not saved." and **Sign in again**, which
-    opens `<base>signed-in` in a new tab. The covered page is `inert` and
+    opens `signed-in` under the app base path (`import.meta.env.BASE_URL + 'signed-in'`) in a new tab. The covered page is `inert` and
     hidden from view, so it can't be read or operated;
   - when the window regains focus while covered, call `/me` once: same email
     and approved → uncover, everything typed still there; anyone else, not
