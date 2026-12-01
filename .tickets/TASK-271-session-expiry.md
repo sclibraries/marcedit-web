@@ -1,6 +1,6 @@
 Title: API client that sorts every API answer
 
-Status: Todo
+Status: Ready
 Size: S
 Tier: major — auth: decides when a change counts as saved or the sign-in as ended
 Milestone: M2 — R1
@@ -25,7 +25,8 @@ Scope:
   - Each call resolves (never rejects) to one of:
     - `saved`: marker `X-MarcEdit-Api: 1`, 2xx, body parses as JSON → data;
     - `session-ended`: `response.type === 'opaqueredirect'`; or 200, 401 or
-      403 without the marker; or marked 401 with code `signed-out`;
+      403 without the marker; or marked 401 with code `signed-out` (owner,
+      2026-12-01: the API seeing nobody signed in means the sign-in ended);
     - `refused`: marked 4xx whose body is a valid error
       (`error.code`, `error.message` strings) → code and message;
     - `unknown`: anything else — 5xx, other unmarked statuses, a marked 4xx
