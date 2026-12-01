@@ -2,11 +2,11 @@ Title: API client and session expiry
 
 Status: Todo
 Size: M
-Tier: major — auth
+Tier: major — auth: decides when a change counts as saved and whose session a page belongs to
 Milestone: M2 — R1
 Base: the local `main` commit that adds this ticket
 Branch: codex/TASK-271
-Contract: docs/superpowers/specs/2026-11-24-r1-sign-in-second-service.md (local-only)
+Contract: docs/superpowers/specs/2026-11-24-r1-sign-in-second-service.md (local-only), "Session expiry (client)"
 
 Why:
 - Catalogers keep pages open for hours. An expired Shibboleth session must
@@ -14,49 +14,95 @@ Why:
   another's name.
 
 Scope:
-- One API client used by every screen, with the contract's "Session expiry"
-  table. It never retries a change.
-- Screens: checking access, awaiting approval, revoked, session ended (covering
-  the page), couldn't confirm, and the `signed-in` page.
-- `frontend/dev/expiry-proxy.mjs`: a small Node script (no dependencies) that
-  forwards to the API with a stand-in identity and, on request, redirects API
-  calls to another origin, answers 502, cuts an answer short or delays one.
-  With its start command in `frontend/README.md`.
+- `frontend/src/api/client.ts`: the one way the app calls the API. Every call
+  uses `fetch(url, {redirect: 'manual', cache: 'no-store', credentials:
+  'same-origin'})`; a change (any method but GET) also sends
+  `X-MarcEdit-Request: <email the page opened as>` and a JSON body. It never
+  retries. Each call resolves to one of:
+  - `saved` (marker `X-MarcEdit-Api: 1`, 2xx, JSON parsed) with the data;
+  - `refused` (marker, 4xx) with the error's `code` and `message`;
+  - `session-ended`: `opaqueredirect`; or 200, 401 or 403 without the marker;
+    or a marked 401 (`signed-out`: the API saw nobody signed in);
+  - `unknown`: anything else (5xx, unmarked other statuses, bad or cut-off
+    JSON, network failure).
+  `session-ended`, a marked 403 `not-approved` and a marked 409
+  `identity-changed` are also reported to the access state below.
+- `frontend/src/access/`: the access state and its screens, wrapping every
+  route in `App.tsx`:
+  - first load calls `/me`: checking access; approved shows the app; `pending`
+    and `revoked` show their message and nothing else;
+  - session ended: the page stays mounted but covered by a dialog — "Your
+    sign-in ended. This change was not saved." and **Sign in again**, which
+    opens `<base>signed-in` in a new tab. The covered page is `inert` and
+    hidden from view, so it can't be read or operated;
+  - when the window regains focus while covered, call `/me` once: same email
+    and approved → uncover, everything typed still there; anyone else, not
+    approved, or a marked 403/409 as above → unmount the page and offer
+    Reload;
+  - after the identity changed, answers to calls made by the earlier page are
+    dropped (they neither show data nor change the screen).
+- A "couldn't confirm" message for `unknown`: "We couldn't confirm whether
+  this was saved." It never says "not saved", because the first request may
+  still finish. Exported for screens to show where the change was made; it
+  doesn't cover the page.
+- A `/signed-in` route: "You're signed in. You can close this tab." No `/me`
+  call needed.
+- `App.tsx`: its own `/me` fetch goes; the signed-in email comes from the
+  access state.
 
 Out of scope:
-- Storing typed work in the browser; sign-out; Admin page.
+- Storing typed work in the browser (the contract forbids it); sign-out; the
+  Admin page and its "load the current state before allowing the change again"
+  after `unknown` (TASK-272, which has a list to reload); any API change.
+- A dev proxy for expiry: the orchestrator checks the opaque redirect in a
+  real browser with Playwright request interception instead.
 
 Likely files:
-- `frontend/src/api/*`, `frontend/src/access/*`, their tests,
-  `frontend/dev/expiry-proxy.mjs`, `frontend/README.md`
+- `frontend/src/api/client.ts`, `frontend/src/api/client.test.ts` (new; the
+  folder already holds the generated API types)
+- `frontend/src/access/` (new feature folder: access state and screens, with
+  tests beside), e.g. `accessState.ts`, `AccessGate.tsx`, `SignedIn.tsx`,
+  `CouldNotConfirm.tsx`
+- `frontend/src/App.tsx`, `frontend/src/App.test.tsx`, `frontend/src/styles.css`
 
 Acceptance tests:
-- Each row of the contract's table gives its message (one parametrized test:
-  opaque redirect; 200 HTML without the marker; 401 signed-out; 403 with the
-  marker; 500 with the marker; 502 without; cut-off JSON; network failure).
-- After an expiry, text typed in a form is still there when the same person
-  signs back in, and exactly one change was sent in all.
-- A change that answers "saved" after another call reported the expiry is shown
-  as saved.
-- After an unknown result the current state is loaded before the change can be
-  sent again, and the message never says "not saved": the first may still
-  finish.
-- If someone else signs in, or access was revoked, the old page is unmounted;
-  a late answer for the old person neither shows data nor clears the message.
-- While covered, the page can't be read or operated, by keyboard or screen
-  reader either.
-- Two expired calls at once show one message.
-- The orchestrator repeats expiry in a real browser through the proxy script,
-  because jsdom can't make an opaque redirect.
+- The client sorts every row of the contract's table (one parametrized test):
+  opaque redirect, 200 HTML without the marker, 403 without the marker and
+  marked 401 → session ended; marked 403/409/400 → refused with its message;
+  marked 500, 502 without the marker, cut-off JSON, network failure →
+  unknown; marked 200 JSON → saved. Why: a wrong row either loses a change
+  silently or tells the cataloger it failed when it saved.
+- A change sends `X-MarcEdit-Request` with the page's email and is sent
+  exactly once whatever the result. Why: the server refuses changes without
+  it, and a retry could save twice.
+- After an expiry, text typed in a form (a test-only form using the client)
+  is still there when the same person is approved on focus, and exactly one
+  change was sent in all. Why: typed work survives.
+- While covered, the page content is `inert` and the dialog is the only thing
+  a screen reader or the keyboard reaches. Why: old data isn't readable after
+  sign-in ends.
+- A change that answers `saved` after another call reported the expiry is
+  shown as saved. Why: it was saved.
+- Two calls that end in session-ended at once show one dialog.
+- If `/me` on focus returns another email, `pending` or `revoked`, the old
+  page is unmounted and Reload offered; an answer arriving afterwards for the
+  old page shows nothing. Why: one person's work never appears under another.
+- An `unknown` result shows "We couldn't confirm whether this was saved." and
+  no "not saved".
+- Pending and revoked identities see only their message (extend the existing
+  `App.test.tsx` cases rather than duplicating them).
 
 Verification:
-- `git archive HEAD frontend marcedit_web/schemas/api | docker run --rm -i node:24-slim sh -c 'set -e; mkdir /w; tar -x -C /w; cd /w/frontend; npm ci; npm run typecheck; npm run types:check; npm test; npm run build'`
+- Worker (sandbox): `cd frontend && npm run typecheck && npm test` (the
+  worktree has `node_modules` installed before the round).
+- Runner (`host_gates`): the full suite, the API tests and the frontend in
+  `node:24-slim` (npm ci, typecheck, types:check, test, build).
 
 Plan:
-1. Client and result table.
-2. Identity state and covered page.
-3. Screens.
-4. Proxy script.
+1. Client and its result table, with the parametrized test.
+2. Access state: identity, covered/unmounted, dropping old answers, focus
+   check.
+3. Screens and the `/signed-in` route; wire into `App.tsx`.
 
 Handoff:
 -
