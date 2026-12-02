@@ -1,6 +1,7 @@
 import { BrowserRouter, Link, Route, Routes } from 'react-router-dom';
 import AccessGate, { useAccess } from './access/AccessGate';
 import SignedIn from './access/SignedIn';
+import AdminPage from './admin/AdminPage';
 
 function Home() {
   return (
@@ -43,6 +44,7 @@ function StudioShell() {
         </div>
         <nav aria-label="Main navigation">
           <Link className="nav-link" to="/">Home</Link>
+          {access.role === 'admin' && <Link className="nav-link" to="/admin">Admin</Link>}
         </nav>
         <div className="signed-in" aria-label="Signed-in account">
           <span>Signed in</span>
@@ -52,6 +54,7 @@ function StudioShell() {
       <main className="main-content">
         <Routes>
           <Route path="/" element={<Home />} />
+          <Route path="/admin" element={<AdminPage />} />
           <Route path="*" element={<NotFound />} />
         </Routes>
       </main>
