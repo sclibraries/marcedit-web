@@ -71,13 +71,10 @@ are the source of truth.
 | --- | --- | --- | --- |
 | [TASK-103-canned-cataloger-record-actions](.tickets/TASK-103-canned-cataloger-record-actions.md) | TASK-103 — Canned cataloger record actions | Todo |  |
 | [TASK-134-diff-uploader-widget-memory](.tickets/TASK-134-diff-uploader-widget-memory.md) | Release Diff page uploader widget memory after ingest | Todo |  |
-| [TASK-269-admin-api](.tickets/TASK-269-admin-api.md) | Admin API | Ready | M |
-| [TASK-270-react-shell](.tickets/TASK-270-react-shell.md) | React shell, served by Flask | Todo | M |
-| [TASK-271-session-expiry](.tickets/TASK-271-session-expiry.md) | API client that sorts every API answer | Todo | S |
-| [TASK-277-access-gate](.tickets/TASK-277-access-gate.md) | Access gate and session expiry screens | Todo | M |
 | [TASK-272-admin-page](.tickets/TASK-272-admin-page.md) | Admin page | Todo | S |
 | [TASK-273-next-release-scripts](.tickets/TASK-273-next-release-scripts.md) | Release build, deploy and rollback scripts | Todo | M |
 | [TASK-274-next-units-apache](.tickets/TASK-274-next-units-apache.md) | Units, Apache and watchdog for the second service | Todo | M |
+| [TASK-278-focus-check-race](.tickets/TASK-278-focus-check-race.md) | Ignore a focus check that started before the tab last lost focus | Todo | S |
 
 ### M3 — Code health
 
