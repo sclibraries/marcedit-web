@@ -1,10 +1,10 @@
 Title: Access gate and session expiry screens
 
-Status: Todo
+Status: Ready
 Size: M
 Tier: major — auth: decides whose page is shown and when work is covered or dropped
 Milestone: M2 — R1
-Base: (set when Ready)
+Base: the local `main` commit that marks this ticket Ready
 Branch: codex/TASK-277
 Contract: docs/superpowers/specs/2026-11-24-r1-sign-in-second-service.md (local-only), "Session expiry (client)"
 After: TASK-271 (split from it after its plan check, 2026-12-01)
