@@ -1,7 +1,6 @@
-import { useEffect, useState } from 'react';
 import { BrowserRouter, Link, Route, Routes } from 'react-router-dom';
-import { apiGet } from './api/client';
-import type { SmithMetadataStudioAPIIdentity } from './api/generated/me';
+import AccessGate, { useAccess } from './access/AccessGate';
+import SignedIn from './access/SignedIn';
 
 function Home() {
   return (
@@ -22,49 +21,40 @@ function NotFound() {
 }
 
 export default function App() {
-  const [email, setEmail] = useState<string | null>(null);
-
-  useEffect(() => {
-    let active = true;
-
-    async function loadIdentity() {
-      const result = await apiGet<SmithMetadataStudioAPIIdentity>('me');
-      if (active && result.kind === 'saved' && typeof result.data?.email === 'string') {
-        setEmail(result.data.email);
-      }
-    }
-
-    void loadIdentity();
-    return () => {
-      active = false;
-    };
-  }, []);
-
   return (
     <BrowserRouter basename={import.meta.env.BASE_URL.replace(/\/$/, '')}>
-      <div className="studio-shell">
-        <aside className="sidebar">
-          <div className="brand">
-            <span className="brand-mark" aria-hidden="true">S</span>
-            <span>Smith Metadata Studio</span>
-          </div>
-          <nav aria-label="Main navigation">
-            <Link className="nav-link" to="/">Home</Link>
-          </nav>
-          {email && (
-            <div className="signed-in" aria-label="Signed-in account">
-              <span>Signed in</span>
-              <strong>{email}</strong>
-            </div>
-          )}
-        </aside>
-        <main className="main-content">
-          <Routes>
-            <Route path="/" element={<Home />} />
-            <Route path="*" element={<NotFound />} />
-          </Routes>
-        </main>
-      </div>
+      <Routes>
+        <Route path="/signed-in" element={<SignedIn />} />
+        <Route path="*" element={<AccessGate><StudioShell /></AccessGate>} />
+      </Routes>
     </BrowserRouter>
+  );
+}
+
+function StudioShell() {
+  const { access } = useAccess();
+
+  return (
+    <div className="studio-shell">
+      <aside className="sidebar">
+        <div className="brand">
+          <span className="brand-mark" aria-hidden="true">S</span>
+          <span>Smith Metadata Studio</span>
+        </div>
+        <nav aria-label="Main navigation">
+          <Link className="nav-link" to="/">Home</Link>
+        </nav>
+        <div className="signed-in" aria-label="Signed-in account">
+          <span>Signed in</span>
+          <strong>{access.email}</strong>
+        </div>
+      </aside>
+      <main className="main-content">
+        <Routes>
+          <Route path="/" element={<Home />} />
+          <Route path="*" element={<NotFound />} />
+        </Routes>
+      </main>
+    </div>
   );
 }
