@@ -1,10 +1,10 @@
 Title: Access gate and session expiry screens
 
-Status: In-Review
+Status: Completed
 Size: M
 Tier: major — auth: decides whose page is shown and when work is covered or dropped
 Milestone: M2 — R1
-Base: the local `main` commit that marks this ticket Ready
+Base: 1771f20
 Branch: codex/TASK-277
 Contract: docs/superpowers/specs/2026-11-24-r1-sign-in-second-service.md (local-only), "Session expiry (client)"
 After: TASK-271 (split from it after its plan check, 2026-12-01)
@@ -98,7 +98,22 @@ Plan:
 3. `/signed-in`, `App.tsx` wiring, update the existing tests.
 
 Handoff:
--
+- Head 1d44e0b (build 06c2abb + fix round 1), merged 2026-12-02. Gates on it
+  (main unchanged since the base): full suite 2862 passed / 35 skipped; API
+  on python:3.9-slim 90 passed; deploy files 45 passed; frontend in
+  node:24-slim (npm ci, typecheck, types:check, 37 tests, build). The first
+  fr1 gate run hit an unrelated benchmark timeout; the rerun passed. Private
+  handoffs: coordination handoffs/TASK-277.md, TASK-277-fr1.md.
 
 Review:
--
+- Orchestrator, real browser (Vite + Playwright answering `/me`): redirect to
+  another origin, approved, pending, 502 + Retry by keyboard, `/signed-in`
+  with no API call. The covered page (Tab order, hidden content) is checked
+  on TASK-272, the first screen that makes ordinary calls.
+- Code review (Astra + Neon): two BLOCKING weak tests (focus retry, admin-only
+  settle), lost routing coverage and a dead focus-refusal branch, plus a
+  first-load sign-in dead end, `hidden` on the cover and `role: null`
+  fixtures, all fixed in round 1. Rejected: malformed `/me` from our own API;
+  null returned to callers of an ended page. Follow-up: TASK-278 (delayed
+  focus check across a sign-in by someone else). Note: nested ternary in the
+  focus check.
