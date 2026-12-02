@@ -39,11 +39,14 @@ function TestPage() {
   const { access, call } = useAccess();
   const [draft, setDraft] = useState('');
   const [savedCount, setSavedCount] = useState(0);
+  const [refusal, setRefusal] = useState<string | null>(null);
 
   async function save() {
     const result = await call(() => apiChange('test-change', { draft }, access.email));
     if (result?.kind === 'saved') {
       setSavedCount((count) => count + 1);
+    } else if (result?.kind === 'refused') {
+      setRefusal(result.code);
     }
   }
 
@@ -61,6 +64,7 @@ function TestPage() {
         Lose access
       </button>
       {savedCount > 0 && <p>Saved {savedCount}</p>}
+      {refusal && <p>Refused: {refusal}</p>}
     </main>
   );
 }
@@ -80,7 +84,7 @@ function queueFocusResponse(fetchMock: ReturnType<typeof vi.fn<typeof fetch>>, r
     fetchMock.mockResolvedValueOnce(apiResponse(200, '1', {
       email,
       outcome: response,
-      role: 'cataloger',
+      role: null,
     }));
   } else {
     fetchMock.mockResolvedValueOnce(approved());
@@ -115,7 +119,7 @@ it.each([
     fetchMock.mockResolvedValueOnce(apiResponse(200, '1', {
       email,
       outcome: response,
-      role: 'cataloger',
+      role: null,
     }));
   } else if (response === 'session-ended') {
     fetchMock.mockResolvedValueOnce(opaqueRedirect());
@@ -143,6 +147,10 @@ it.each([
     fireEvent.click(signIn);
     expect(open).toHaveBeenCalledWith('/marcedit-next/signed-in', '_blank', 'noopener,noreferrer');
     expect(screen.queryByRole('navigation')).toBeNull();
+    fetchMock.mockResolvedValueOnce(approved());
+    fireEvent.focus(window);
+    expect(await screen.findByRole('heading', { name: 'Home' })).toBeTruthy();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   } else {
     expect(await screen.findByRole('heading', { name: "We couldn't check your access" })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy();
@@ -176,6 +184,7 @@ it('keeps the draft through expiry, returns a late save after uncovering, and wa
   const signIn = await screen.findByRole('button', { name: 'Sign in again' });
   expect(input.value).toBe('typed work');
   const coveredContent = document.querySelector('.access-gated-content');
+  expect(coveredContent?.hasAttribute('hidden')).toBe(true);
   expect(coveredContent?.hasAttribute('inert')).toBe(true);
   expect(coveredContent?.getAttribute('aria-hidden')).toBe('true');
   expect(screen.getByRole('dialog').getAttribute('aria-modal')).toBe('true');
@@ -230,7 +239,11 @@ it.each([
     expect(screen.getByRole('dialog')).toBeTruthy();
     queueFocusResponse(fetchMock, 'approved');
     fireEvent.focus(window);
-    expect(await screen.findByLabelText('Draft')).toBeTruthy();
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(4));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    const draft = screen.getByRole('textbox', { name: 'Draft' }) as HTMLInputElement;
+    fireEvent.change(draft, { target: { value: 'resumed draft' } });
+    expect(draft.value).toBe('resumed draft');
   } else {
     expect(await screen.findByRole('button', { name: 'Reload' })).toBeTruthy();
     expect(screen.queryByLabelText('Draft')).toBeNull();
@@ -255,7 +268,8 @@ it.each([
     expect(await screen.findByRole('button', { name: 'Reload' })).toBeTruthy();
     expect(screen.queryByLabelText('Draft')).toBeNull();
   } else {
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    expect(await screen.findByText('Refused: admin-only')).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
     expect(screen.getByLabelText('Draft')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Reload' })).toBeNull();
   }

@@ -86,7 +86,7 @@ export default function AccessGate({ children }: { children: ReactNode }) {
   }, [checkInitialAccess]);
 
   useEffect(() => {
-    if (access.kind !== 'covered') {
+    if (access.kind !== 'covered' && access.kind !== 'sign-in-needed') {
       return undefined;
     }
 
@@ -98,7 +98,11 @@ export default function AccessGate({ children }: { children: ReactNode }) {
       try {
         const result = await apiGet<SmithMetadataStudioAPIIdentity>('me');
         const current = accessRef.current;
-        const next = accessStateAfterFocus(current, result);
+        const next = current.kind === 'covered'
+          ? accessStateAfterFocus(current, result)
+          : current.kind === 'sign-in-needed'
+            ? accessStateFromMe(result)
+            : current;
         if (next !== current) {
           replaceAccess(next);
         }
@@ -182,6 +186,7 @@ export default function AccessGate({ children }: { children: ReactNode }) {
     <AccessContext.Provider value={contextValue}>
       <div
         className="access-gated-content"
+        hidden={access.kind === 'covered'}
         inert={access.kind === 'covered'}
         aria-hidden={access.kind === 'covered' ? true : undefined}
       >

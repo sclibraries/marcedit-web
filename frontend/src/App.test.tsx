@@ -77,18 +77,25 @@ it('opens the shell only after /me confirms access', async () => {
 
   cleanup();
   window.history.replaceState({}, '', '/marcedit-next/unknown');
-  fetchMock.mockRejectedValueOnce(new Error('API unavailable'));
+  fetchMock.mockResolvedValueOnce(apiResponse(200, '1', {
+    email,
+    outcome: 'approved',
+    role: 'cataloger',
+  }));
   render(<App />);
-  await act(async () => { await Promise.resolve(); });
-  expect(screen.getByRole('heading', { name: "We couldn't check your access" })).toBeTruthy();
-  expect(screen.queryByRole('heading', { name: 'Page not found' })).toBeNull();
+  expect(await screen.findByRole('heading', { name: 'Page not found' })).toBeTruthy();
+  expect(screen.getByRole('link', { name: 'Return to Home' })).toBeTruthy();
 
   cleanup();
   window.history.replaceState({}, '', '/marcedit-next');
-  fetchMock.mockRejectedValueOnce(new Error('API unavailable'));
+  fetchMock.mockResolvedValueOnce(apiResponse(200, '1', {
+    email,
+    outcome: 'approved',
+    role: 'cataloger',
+  }));
   render(<App />);
-  await act(async () => { await Promise.resolve(); });
-  expect(screen.getByRole('heading', { name: "We couldn't check your access" })).toBeTruthy();
+  expect(await screen.findByRole('heading', { name: 'Home' })).toBeTruthy();
+  expect(within(screen.getByRole('main')).getByRole('heading', { name: 'Home' })).toBeTruthy();
 });
 
 it('renders the signed-in landing page without the access gate or shell', () => {

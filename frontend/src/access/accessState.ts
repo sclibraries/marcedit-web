@@ -85,11 +85,6 @@ export function accessStateAfterFocus(
     return state;
   }
 
-  if (result.kind === 'refused'
-    && (result.code === 'not-approved' || result.code === 'identity-changed')) {
-    return { kind: 'ended' };
-  }
-
   if (result.kind !== 'saved') {
     return state;
   }
