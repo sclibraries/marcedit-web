@@ -1,48 +1,86 @@
 Title: Admin page
 
-Status: Todo
-Size: S
-Tier: normal — new screen on reviewed routes
+Status: Ready
+Size: M
+Tier: normal — new screen on reviewed routes; API messages only change wording and code
 Milestone: M2 — R1
-Base: the local `main` commit that adds this ticket
+Base: the local `main` commit that marks this ticket Ready
 Branch: codex/TASK-272
 Contract: docs/superpowers/specs/2026-11-24-r1-sign-in-second-service.md (local-only)
+After: TASK-277
 
 Why:
 - Parity row 2: admins approve or deny people, set roles and manage domains.
 
 Scope:
-- `/admin`: waiting people first, then people, then domains, over TASK-269's
-  routes, TASK-271's client and TASK-277's access state. Shown in the sidebar to admins only.
-- Entries from the settings say so and have no remove, revoke or demote button.
-- Removing your own admin role or access asks first.
+- `marcedit_web/api/admin.py`: an invalid body answers 400 `invalid-request`
+  "Check the email, domain or role and try again."; an unknown email answers
+  404 `not-found` "No one with that email has signed in yet." (today both are
+  the generic "The request could not be completed."; TASK-269 review).
+- `/admin` in the shell (`frontend/src/App.tsx`), with an Admin link in the
+  sidebar shown only when the access state's role is `admin`.
+- `frontend/src/admin/`: the page over TASK-269's routes, made through
+  TASK-277's `useAccess().call` with `apiGet`/`apiChange` (`openedAs` = the
+  access state's email). Waiting people (`pending`) first, then everyone
+  else, then domains.
+  - Pending: Approve, Deny (revoke). Approved: Revoke, and a role change.
+    Revoked: Approve. Domains: Remove, and an Add field.
+  - Entries with `from_settings` say "From settings" and have no revoke,
+    demote or remove button.
+  - Removing your own admin role or revoking yourself asks first in the page
+    (no `window.confirm`); after it is saved the app reloads at its base
+    (`window.location.assign(import.meta.env.BASE_URL)`) so access is checked
+    again.
+  - A cataloger who opens `/admin` sees the API's `admin-only` message and no
+    lists.
 
 Out of scope:
-- Search, paging, bulk changes.
+- Search, paging, bulk changes; any API route or schema change.
 
 Likely files:
-- `frontend/src/admin/*`, shell navigation
+- `marcedit_web/api/admin.py`, `tests/api/test_admin.py`
+- `frontend/src/admin/AdminPage.tsx`, `frontend/src/admin/adminAccess.ts`
+  (types, list order, which buttons a row has), `frontend/src/admin/AdminPage.test.tsx`
+  (new feature folder: the Admin page)
+- `frontend/src/App.tsx`, `frontend/src/styles.css`
 
 Acceptance tests:
-- Approve, deny (revoke), change role, add and remove a domain each update the
-  list from the server's answer, so the page never shows a change that wasn't
-  saved.
-- One change at a time: while one is being sent the other buttons are disabled,
-  so an older list can't replace a newer one.
-- A refused change shows its message beside that row and leaves the rest
-  usable.
-- Removing your own admin role asks first, then leaves the page.
-- An `unknown` result shows "We couldn't confirm whether this was saved." beside
-  that change (never "not saved": the first request may still finish), and the
-  list is loaded again from `/admin/access` before any change can be sent
-  again (contract "Session expiry", host acceptance 6).
-- The orchestrator uses it by keyboard in a browser.
+- API: an unknown email on revoke and on role is 404 `not-found`, and an extra
+  field on role and on domain is 400 `invalid-request`, each with its plain
+  message and nothing written (the four rows the TASK-269 review found
+  untested; extend `test_admin_rejects_invalid_bodies_without_writing`).
+- Approve, deny, change role, add and remove a domain each show the list from
+  that change's answer, so the page never shows a change that wasn't saved.
+- One change at a time: while one is being sent every change button is
+  disabled, so an older list can't replace a newer one.
+- A refused change shows its message beside that row (or the Add field) and
+  leaves the rest usable; typed domain text stays.
+- `from_settings` people and domains have no revoke, demote or remove button.
+- Removing your own admin role asks first; Cancel sends nothing; confirming
+  sends it and then reloads at the base.
+- An `unknown` result shows "We couldn't confirm whether this was saved."
+  beside that change (never "not saved": the first request may still finish),
+  then loads the list again from `/admin/access`; no change can be sent until
+  a load succeeds, and a failed load offers Load again (contract "Session
+  expiry", host acceptance 6).
+- The Admin link shows for admins only; a cataloger at `/admin` sees the
+  `admin-only` message.
+- The orchestrator uses it by keyboard in a real browser, and checks
+  TASK-277's covered page there (Tab stays in the dialog; the page is hidden).
 
 Verification:
-- `git archive HEAD frontend marcedit_web/schemas/api | docker run --rm -i node:24-slim sh -c 'set -e; mkdir /w; tar -x -C /w; cd /w/frontend; npm ci; npm run typecheck; npm run types:check; npm test; npm run build'`
+- Worker (sandbox): `.venv/bin/python -m pytest -q tests/api/test_admin.py`;
+  `cd frontend && npm run typecheck && npm test`.
+- Runner (`host_gates`): the full suite, the API tests, the host deploy-file
+  tests and the frontend in `node:24-slim`.
 
 Plan:
-- (S)
+1. API messages and the four test rows.
+2. `adminAccess.ts`: types from `api/generated/admin-access`, list order, the
+   buttons each row has.
+3. `AdminPage.tsx`: load, one change at a time, per-row messages, unknown →
+   reload, the self-change prompt.
+4. Route and admin-only sidebar link in `App.tsx`; tests.
 
 Handoff:
 -

@@ -71,7 +71,7 @@ are the source of truth.
 | --- | --- | --- | --- |
 | [TASK-103-canned-cataloger-record-actions](.tickets/TASK-103-canned-cataloger-record-actions.md) | TASK-103 — Canned cataloger record actions | Todo |  |
 | [TASK-134-diff-uploader-widget-memory](.tickets/TASK-134-diff-uploader-widget-memory.md) | Release Diff page uploader widget memory after ingest | Todo |  |
-| [TASK-272-admin-page](.tickets/TASK-272-admin-page.md) | Admin page | Todo | S |
+| [TASK-272-admin-page](.tickets/TASK-272-admin-page.md) | Admin page | Ready | M |
 | [TASK-273-next-release-scripts](.tickets/TASK-273-next-release-scripts.md) | Release build, deploy and rollback scripts | Todo | M |
 | [TASK-274-next-units-apache](.tickets/TASK-274-next-units-apache.md) | Units, Apache and watchdog for the second service | Todo | M |
 | [TASK-278-focus-check-race](.tickets/TASK-278-focus-check-race.md) | Ignore a focus check that started before the tab last lost focus | Todo | S |
