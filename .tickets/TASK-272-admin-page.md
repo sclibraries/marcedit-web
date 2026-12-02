@@ -1,10 +1,10 @@
 Title: Admin page
 
-Status: In-Review
+Status: Completed
 Size: M
 Tier: normal — new screen on reviewed routes; API messages only change wording and code
 Milestone: M2 — R1
-Base: the local `main` commit that marks this ticket Ready
+Base: cfba911
 Branch: codex/TASK-272
 Contract: docs/superpowers/specs/2026-11-24-r1-sign-in-second-service.md (local-only)
 After: TASK-277
@@ -83,7 +83,7 @@ Plan:
 4. Route and admin-only sidebar link in `App.tsx`; tests.
 
 Handoff:
--
+- Head ca2983e (build 3b1082d + fix round 1). Gates: full suite 2866 passed / 35 skipped, API 94, deploy 45, frontend 49. Private handoff: marcedit-web-coordination/handoffs/TASK-272.md, -fr1.md.
 
 Review:
--
+- Orchestrator, 2026-12-02: code read; real-browser keyboard check passed after fix round 1 (focus returns to the row after a change or Cancel); TASK-277 covered page checked (focus and Tab stay on Sign in again, page hidden, typed text kept, resend saves once). Removed row → heading focus shown by unit test only. Cleanup noted: AdminPage.tsx 309 lines, repeated focus-target calls. Merged c1639b5.
