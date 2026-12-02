@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from flask import abort, g, jsonify, request
+from flask import g, jsonify, request
 from jsonschema import Draft202012Validator, FormatChecker, ValidationError
 
 from marcedit_web.lib import authz, db
@@ -44,7 +44,11 @@ def _body(schema_name: str) -> dict:
     try:
         _BODY_SCHEMAS[schema_name].validate(body)
     except ValidationError:
-        abort(400)
+        raise AdminError(
+            "invalid-request",
+            "Check the email, domain or role and try again.",
+            400,
+        )
     return body
 
 
@@ -72,7 +76,11 @@ def get_access():
 def approve_user():
     body = _body("user")
     if authz.get_user(body["email"]) is None:
-        abort(404)
+        raise AdminError(
+            "not-found",
+            "No one with that email has signed in yet.",
+            404,
+        )
     authz.approve_existing_user(body["email"], by=g.api_access.email)
     return get_access()
 
@@ -80,7 +88,11 @@ def approve_user():
 def revoke_user():
     body = _body("user")
     if authz.get_user(body["email"]) is None:
-        abort(404)
+        raise AdminError(
+            "not-found",
+            "No one with that email has signed in yet.",
+            404,
+        )
     if body["email"] in _settings_admins():
         raise AdminError(
             "from-settings",
@@ -94,7 +106,11 @@ def revoke_user():
 def set_user_role():
     body = _body("role")
     if authz.get_user(body["email"]) is None:
-        abort(404)
+        raise AdminError(
+            "not-found",
+            "No one with that email has signed in yet.",
+            404,
+        )
     if body["email"] in _settings_admins() and body["role"] == "cataloger":
         raise AdminError(
             "from-settings",

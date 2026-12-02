@@ -174,33 +174,105 @@ def test_admin_changes_are_idempotent_audited_and_apply_to_next_request(
 
 
 @pytest.mark.parametrize(
-    "path,body,expected_status",
+    "path,body,expected_status,expected_code,expected_message",
     [
-        ("/api/v1/admin/users/approve", {"email": "not-an-email"}, 400),
-        ("/api/v1/admin/domains/add", {"domain": "bad..invalid"}, 400),
-        ("/api/v1/admin/users/approve", {}, 400),
+        (
+            "/api/v1/admin/users/approve",
+            {"email": "not-an-email"},
+            400,
+            "invalid-request",
+            "Check the email, domain or role and try again.",
+        ),
+        (
+            "/api/v1/admin/domains/add",
+            {"domain": "bad..invalid"},
+            400,
+            "invalid-request",
+            "Check the email, domain or role and try again.",
+        ),
+        (
+            "/api/v1/admin/users/approve",
+            {},
+            400,
+            "invalid-request",
+            "Check the email, domain or role and try again.",
+        ),
         (
             "/api/v1/admin/users/revoke",
             {"email": "person@example.invalid", "extra": "field"},
             400,
+            "invalid-request",
+            "Check the email, domain or role and try again.",
         ),
-        ("/api/v1/admin/users/approve", {"email": 17}, 400),
-        ("/api/v1/admin/domains/remove", [], 400),
+        (
+            "/api/v1/admin/users/role",
+            {"email": "person@example.invalid", "role": "admin", "extra": "field"},
+            400,
+            "invalid-request",
+            "Check the email, domain or role and try again.",
+        ),
+        (
+            "/api/v1/admin/domains/add",
+            {"domain": "team.invalid", "extra": "field"},
+            400,
+            "invalid-request",
+            "Check the email, domain or role and try again.",
+        ),
+        (
+            "/api/v1/admin/users/approve",
+            {"email": 17},
+            400,
+            "invalid-request",
+            "Check the email, domain or role and try again.",
+        ),
+        (
+            "/api/v1/admin/domains/remove",
+            [],
+            400,
+            "invalid-request",
+            "Check the email, domain or role and try again.",
+        ),
         (
             "/api/v1/admin/users/approve",
             {"email": "person@example.invalid\n"},
             400,
+            "invalid-request",
+            "Check the email, domain or role and try again.",
         ),
-        ("/api/v1/admin/users/approve", {"email": "\ud800"}, 400),
+        (
+            "/api/v1/admin/users/approve",
+            {"email": "\ud800"},
+            400,
+            "invalid-request",
+            "Check the email, domain or role and try again.",
+        ),
         (
             "/api/v1/admin/users/role",
             {"email": "person@example.invalid", "role": "owner"},
             400,
+            "invalid-request",
+            "Check the email, domain or role and try again.",
         ),
         (
             "/api/v1/admin/users/approve",
             {"email": "missing@example.invalid"},
             404,
+            "not-found",
+            "No one with that email has signed in yet.",
+        ),
+        (
+            "/api/v1/admin/users/revoke",
+            {"email": "missing@example.invalid"},
+            404,
+            "not-found",
+            "No one with that email has signed in yet.",
+        ),
+        (
+            "/api/v1/admin/users/role",
+            {"email": "missing@example.invalid", "role": "admin"},
+            404,
+            "not-found",
+            "No one with that email has signed in yet.",
         ),
     ],
     ids=[
@@ -208,16 +280,27 @@ def test_admin_changes_are_idempotent_audited_and_apply_to_next_request(
         "malformed-domain",
         "missing-field",
         "extra-field",
+        "extra-role-field",
+        "extra-domain-field",
         "non-text-field",
         "non-object-body",
         "line-break",
         "lone-surrogate",
         "unknown-role",
-        "unknown-user",
+        "unknown-approve-email",
+        "unknown-revoke-email",
+        "unknown-role-email",
     ],
 )
 def test_admin_rejects_invalid_bodies_without_writing(
-    path, body, expected_status, monkeypatch, tmp_path, configure_dev
+    path,
+    body,
+    expected_status,
+    expected_code,
+    expected_message,
+    monkeypatch,
+    tmp_path,
+    configure_dev,
 ):
     _configure_admin(monkeypatch, configure_dev, tmp_path / "data")
     app = create_app()
@@ -233,6 +316,10 @@ def test_admin_rejects_invalid_bodies_without_writing(
 
     assert response.status_code == expected_status
     _validate_response(response, "error.schema.json")
+    assert response.get_json()["error"] == {
+        "code": expected_code,
+        "message": expected_message,
+    }
     assert authz.get_user("missing@example.invalid") is None
     assert authz.list_users() == before_users
     assert authz.list_domains() == before_domains
