@@ -1,4 +1,4 @@
-Title: Ignore a focus check that started before the tab last lost focus
+Title: Drop a focus check that an event in the tab made stale
 
 Status: Todo
 Size: S
@@ -6,35 +6,55 @@ Tier: major — auth: decides whose page is uncovered
 Milestone: M2 — R1
 Base: (set when Ready)
 Branch: codex/TASK-278
-Contract: docs/superpowers/specs/2026-11-24-r1-sign-in-second-service.md (local-only), "Session expiry (client)"
-After: TASK-272 (owner, 2026-12-02: follow-up from the TASK-277 code review, astra-1)
+Contract: docs/superpowers/specs/2026-11-24-r1-sign-in-second-service.md (local-only), "Session expiry (client)": "Answers that belong to an earlier identity are dropped."
+After: TASK-272 (owner, 2026-12-02: follow-up from the TASK-277 code review, astra-1; plan check 2026-12-02 folded in)
 
 Why:
 - On a shared computer, Alice's covered tab regains focus and asks `/me`.
-  If that answer is slow and Bob signs in in another tab meanwhile, the old
-  answer ("Alice, approved") can uncover Alice's draft in front of Bob. Bob
-  can't save anything (the server answers 409 `identity-changed`), but he can
-  read her page. The contract says answers that belong to an earlier identity
-  are dropped.
+  If that answer is slow and Bob signs in in another window meanwhile, the
+  old answer ("Alice, approved") can uncover Alice's draft in front of Bob.
+  The server still refuses his writes (409 `identity-changed`, or 403
+  `admin-only` first on admin routes), but he can read her page.
+- What the client can enforce: drop an answer when the tab saw something
+  after the check started that makes it stale (lost focus, was hidden, or
+  another call reported the sign-in ended). A sign-in elsewhere that this tab
+  sees no event for is not caught here; the server's checks above still hold.
 
 Scope:
-- `frontend/src/access/AccessGate.tsx`: a focus check whose tab lost focus
-  before its answer came back is ignored; the page stays covered, and the
-  next focus checks again (still one check at a time).
+- `frontend/src/access/AccessGate.tsx`, the focus check on the covered and the
+  "Sign in to continue" screens:
+  - Replace the one-at-a-time guard (`checkingFocus`) with a check number:
+    each focus starts its own `/me` check; window `blur`, the document
+    becoming hidden (`visibilitychange` with `document.hidden`), and an
+    ordinary call reporting `session-ended` each make every check already
+    started stale. A stale answer changes nothing; the latest current one
+    decides as today.
+  - A focus that arrives while an earlier check is still pending starts a new
+    check, so the page can't be left covered with nothing pending.
 
 Out of scope:
-- Any other access-state change; server changes.
+- The first-load check (no draft yet, and that screen has no focus check to
+  recover with); server changes; how the Admin page treats a returning admin
+  whose role was lowered (logged as a separate finding).
 
 Likely files:
 - `frontend/src/access/AccessGate.tsx`, `frontend/src/access/AccessGate.test.tsx`
 
 Acceptance tests:
-- Covered as Alice: focus starts `/me`; the tab loses focus; the answer
-  "Alice, approved" arrives; the page stays covered. The next focus calls
-  `/me` again and its answer decides (Bob → page ended and Reload offered).
-  Why: an answer from before someone else's sign-in never uncovers the page.
-- A focus check answered while the tab keeps focus still uncovers the page
-  (existing focus test passes unchanged).
+- Covered as Alice, one parametrized test over the three stale-making events
+  (window blur, document hidden, an ordinary call ending `session-ended`):
+  focus starts `/me`; the event happens; "Alice, approved" arrives; the page
+  stays covered. The next focus checks again and its answer decides (Bob →
+  page ended, Reload offered). Why: an answer the tab knows is stale never
+  uncovers the page.
+- Focus, blur, focus again while the first `/me` is pending; the first answer
+  arrives (dropped), then the second ("Alice, approved"): uncovered. Why: a
+  dropped answer must not leave the page stuck covered.
+- "Sign in to continue": focus, blur, then a stale "Alice, approved" answer:
+  the screen stays; the next focus's answer decides. Why: a stale answer
+  never opens the app under the wrong identity.
+- A focus check answered with no stale-making event still uncovers the page
+  (existing focus tests pass unchanged).
 
 Verification:
 - Worker (sandbox): `cd frontend && npm run typecheck && npm test`.
