@@ -176,11 +176,14 @@ it.each(savedChanges)('$label shows the access list returned by that change', as
   ) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   fetchMock.mockResolvedValueOnce(apiResponse(200, change.next()));
 
+  let addField: HTMLInputElement | null = null;
   if (change.button === 'Add') {
-    fireEvent.change(screen.getByRole('textbox', { name: 'Add a domain' }), {
+    addField = screen.getByRole('textbox', { name: 'Add a domain' }) as HTMLInputElement;
+    fireEvent.change(addField, {
       target: { value: 'new.invalid' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    addField.focus();
+    fireEvent.submit(addField.closest('form')!);
   } else {
     const row = screen.getByText(change.target).closest('li');
     if (change.button === 'Remove') {
@@ -200,6 +203,13 @@ it.each(savedChanges)('$label shows the access list returned by that change', as
   }
   if (change.absent) {
     await waitFor(() => expect(screen.queryByText(change.absent)).toBeNull());
+  }
+  if (change.button === 'Add') {
+    expect(document.activeElement).toBe(addField);
+  } else if (change.absent) {
+    expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Domains' }));
+  } else {
+    expect(document.activeElement).toBe(screen.getByText(change.target));
   }
   expect(fetchMock).toHaveBeenCalledTimes(3);
   expect(fetchMock.mock.calls[2][0]).toContain(`/${change.path}`);
@@ -310,10 +320,12 @@ it.each(selfChanges)('$button on your own account asks before saving and reloads
   expect(within(ownRow).getByText(change.prompt)).toBeTruthy();
   fireEvent.click(within(ownRow).getByRole('button', { name: 'Cancel' }));
   expect(fetchMock).toHaveBeenCalledTimes(2);
+  expect(document.activeElement).toBe(screen.getByText(adminEmail));
 
-  fireEvent.click(within(ownRow).getByRole('button', { name: change.button }));
+  const currentOwnRow = screen.getByText(adminEmail).closest('li')!;
+  fireEvent.click(within(currentOwnRow).getByRole('button', { name: change.button }));
   fetchMock.mockResolvedValueOnce(apiResponse(200, accessList()));
-  fireEvent.click(within(ownRow).getByRole('button', { name: 'Confirm' }));
+  fireEvent.click(within(currentOwnRow).getByRole('button', { name: 'Confirm' }));
   await waitFor(() => expect(assign).toHaveBeenCalledWith('/marcedit-next/'));
   expect(fetchMock.mock.calls[2][0]).toContain(`/${change.path}`);
   expect(JSON.parse(String(fetchMock.mock.calls[2][1]?.body))).toEqual(change.body);

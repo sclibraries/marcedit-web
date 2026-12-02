@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type FormEvent,
+} from 'react';
 import { apiChange, apiGet, type ApiResult } from '../api/client';
 import type { AdminAccess } from '../api/generated/admin-access';
 import { useAccess } from '../access/AccessGate';
@@ -13,7 +20,8 @@ import {
 } from './adminAccess';
 
 type LoadStatus = 'loading' | 'ready' | 'failed' | 'denied';
-type ConfirmChange = AdminChange & { key: string; prompt: string };
+type RowFocus = { section: 'people' | 'domains'; value: string };
+type ConfirmChange = AdminChange & { key: string; prompt: string; focus: RowFocus };
 
 export default function AdminPage() {
   const { access, call } = useAccess();
@@ -24,6 +32,11 @@ export default function AdminPage() {
   const [busy, setBusy] = useState(false);
   const [domain, setDomain] = useState('');
   const [confirmation, setConfirmation] = useState<ConfirmChange | null>(null);
+  const [focusTarget, setFocusTarget] = useState<RowFocus | null>(null);
+  const userLabels = useRef(new Map<string, HTMLElement>());
+  const domainLabels = useRef(new Map<string, HTMLElement>());
+  const peopleHeading = useRef<HTMLHeadingElement>(null);
+  const domainsHeading = useRef<HTMLHeadingElement>(null);
 
   const loadAccess = useCallback(async (): Promise<void> => {
     setLoadStatus('loading');
@@ -52,9 +65,26 @@ export default function AdminPage() {
     void loadAccess();
   }, [loadAccess]);
 
+  useLayoutEffect(() => {
+    if (!focusTarget || access.kind === 'covered') {
+      return;
+    }
+    const labels = focusTarget.section === 'people' ? userLabels.current : domainLabels.current;
+    const label = labels.get(focusTarget.value);
+    if (label) {
+      label.focus();
+    } else if (focusTarget.section === 'people') {
+      peopleHeading.current?.focus();
+    } else {
+      domainsHeading.current?.focus();
+    }
+    setFocusTarget(null);
+  }, [access.kind, adminAccess, focusTarget]);
+
   async function saveChange(
     change: AdminChange,
     key: string,
+    focus: RowFocus | null,
     selfChange = false,
     clearDomain = false,
   ): Promise<void> {
@@ -68,6 +98,9 @@ export default function AdminPage() {
       }
       if (result.kind === 'saved') {
         setAdminAccess(result.data);
+        if (focus) {
+          setFocusTarget(focus);
+        }
         if (clearDomain) {
           setDomain('');
         }
@@ -78,6 +111,9 @@ export default function AdminPage() {
       }
       if (result.kind === 'refused') {
         setMessages((current) => ({ ...current, [key]: result.message }));
+        if (focus) {
+          setFocusTarget(focus);
+        }
         return;
       }
 
@@ -85,7 +121,13 @@ export default function AdminPage() {
         ...current,
         [key]: "We couldn't confirm whether this was saved.",
       }));
+      if (focus) {
+        setFocusTarget(focus);
+      }
       await loadAccess();
+      if (focus) {
+        setFocusTarget(focus);
+      }
     } finally {
       setBusy(false);
     }
@@ -99,20 +141,21 @@ export default function AdminPage() {
       setConfirmation({
         ...change,
         key: user.email,
+        focus: { section: 'people', value: user.email },
         prompt: action.kind === 'revoke'
           ? 'Revoke your own access?'
           : 'Remove your administrator role?',
       });
       return;
     }
-    void saveChange(change, user.email);
+    void saveChange(change, user.email, { section: 'people', value: user.email });
   }
 
   function addDomain(event: FormEvent<HTMLFormElement>): void {
     event.preventDefault();
     const normalizedDomain = domain.trim().toLowerCase();
     if (normalizedDomain) {
-      void saveChange(domainChange('add', normalizedDomain), normalizedDomain, false, true);
+      void saveChange(domainChange('add', normalizedDomain), normalizedDomain, null, false, true);
     }
   }
 
@@ -134,12 +177,23 @@ export default function AdminPage() {
       {adminAccess && (
         <>
           <section className="admin-section" aria-labelledby="admin-people-title">
-            <h2 id="admin-people-title">People</h2>
+            <h2 id="admin-people-title" ref={peopleHeading} tabIndex={-1}>People</h2>
             <ul className="admin-list">
               {orderedUsers(adminAccess.users).map((user) => (
                 <li className="admin-entry" key={user.email}>
                   <div className="admin-entry-details">
-                    <strong>{user.email}</strong>
+                    <strong
+                      ref={(element) => {
+                        if (element) {
+                          userLabels.current.set(user.email, element);
+                        } else {
+                          userLabels.current.delete(user.email);
+                        }
+                      }}
+                      tabIndex={-1}
+                    >
+                      {user.email}
+                    </strong>
                     <span>{user.role} · {user.status}</span>
                     {user.from_settings && <span className="admin-source">From settings</span>}
                   </div>
@@ -161,13 +215,21 @@ export default function AdminPage() {
                   {confirmation?.key === user.email && (
                     <div className="admin-confirm" role="group" aria-label="Confirm your access change">
                       <p>{confirmation.prompt}</p>
-                      <button type="button" onClick={() => setConfirmation(null)}>Cancel</button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setConfirmation(null);
+                          setFocusTarget(confirmation.focus);
+                        }}
+                      >
+                        Cancel
+                      </button>
                       <button
                         type="button"
                         onClick={() => {
                           const confirmed = confirmation;
                           setConfirmation(null);
-                          void saveChange(confirmed, confirmed.key, true);
+                          void saveChange(confirmed, confirmed.key, confirmed.focus, true);
                         }}
                       >
                         Confirm
@@ -180,12 +242,23 @@ export default function AdminPage() {
           </section>
 
           <section className="admin-section" aria-labelledby="admin-domains-title">
-            <h2 id="admin-domains-title">Domains</h2>
+            <h2 id="admin-domains-title" ref={domainsHeading} tabIndex={-1}>Domains</h2>
             <ul className="admin-list">
               {adminAccess.domains.map((item) => (
                 <li className="admin-entry" key={item.domain}>
                   <div className="admin-entry-details">
-                    <strong>{item.domain}</strong>
+                    <strong
+                      ref={(element) => {
+                        if (element) {
+                          domainLabels.current.set(item.domain, element);
+                        } else {
+                          domainLabels.current.delete(item.domain);
+                        }
+                      }}
+                      tabIndex={-1}
+                    >
+                      {item.domain}
+                    </strong>
                     {item.from_settings && <span className="admin-source">From settings</span>}
                   </div>
                   {!item.from_settings && (
@@ -194,7 +267,9 @@ export default function AdminPage() {
                         type="button"
                         disabled={!canChange}
                         onClick={() => void saveChange(
-                          domainChange('remove', item.domain), item.domain,
+                          domainChange('remove', item.domain),
+                          item.domain,
+                          { section: 'domains', value: item.domain },
                         )}
                       >
                         Remove
