@@ -115,6 +115,63 @@ a:focus-visible {
   line-height: 1.65;
 }
 
+.access-message {
+  display: grid;
+  min-height: 100vh;
+  align-content: center;
+  justify-items: start;
+  gap: 1rem;
+  padding: clamp(2rem, 8vw, 6rem);
+}
+
+.access-message h1,
+.access-dialog h1 {
+  max-width: 38rem;
+  margin: 0;
+  font-size: clamp(1.5rem, 3vw, 2rem);
+  line-height: 1.25;
+}
+
+.access-message button,
+.access-dialog button {
+  min-height: 2.75rem;
+  padding: 0.65rem 1rem;
+  border: 0;
+  border-radius: 0.45rem;
+  background: #174d7a;
+  color: #fff;
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.access-message button:focus-visible,
+.access-dialog button:focus-visible {
+  outline: 3px solid #2374c6;
+  outline-offset: 3px;
+}
+
+.access-cover {
+  position: fixed;
+  z-index: 10;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 1.5rem;
+  background: #f6f7f9;
+}
+
+.access-dialog {
+  display: grid;
+  width: min(100%, 34rem);
+  gap: 1.5rem;
+  padding: clamp(1.5rem, 5vw, 2.5rem);
+  border: 1px solid #d7dfe8;
+  border-radius: 0.75rem;
+  background: #fff;
+  box-shadow: 0 1rem 3rem rgba(24, 34, 48, 0.16);
+}
+
 .main-content section > a {
   display: inline-block;
   margin-top: 1rem;
