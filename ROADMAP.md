@@ -73,7 +73,6 @@ are the source of truth.
 | [TASK-134-diff-uploader-widget-memory](.tickets/TASK-134-diff-uploader-widget-memory.md) | Release Diff page uploader widget memory after ingest | Todo |  |
 | [TASK-273-next-release-scripts](.tickets/TASK-273-next-release-scripts.md) | Release build, deploy and rollback scripts | Todo | M |
 | [TASK-274-next-units-apache](.tickets/TASK-274-next-units-apache.md) | Units, Apache and watchdog for the second service | Todo | M |
-| [TASK-278-focus-check-race](.tickets/TASK-278-focus-check-race.md) | Drop a focus check that an event in the tab made stale | Ready | S |
 
 ### M3 — Code health
 

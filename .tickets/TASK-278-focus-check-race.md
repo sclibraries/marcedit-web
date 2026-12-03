@@ -1,10 +1,10 @@
 Title: Drop a focus check that an event in the tab made stale
 
-Status: In-Review
+Status: Completed
 Size: S
 Tier: major — auth: decides whose page is uncovered
 Milestone: M2 — R1
-Base: the local `main` commit that marks this ticket Ready
+Base: 2e2aa5b
 Branch: codex/TASK-278
 Contract: docs/superpowers/specs/2026-11-24-r1-sign-in-second-service.md (local-only), "Session expiry (client)": "Answers that belong to an earlier identity are dropped."
 After: TASK-272 (owner, 2026-12-02: follow-up from the TASK-277 code review, astra-1; plan check 2026-12-02 folded in; owner approved 2026-12-03)
@@ -69,7 +69,7 @@ Plan:
 - (S)
 
 Handoff:
--
+- Head e12fb60 (build 5591a65 + fix round 1). Gates: full suite 2866 passed / 35 skipped, API 94, deploy 45, frontend passed. Private handoff: marcedit-web-coordination/handoffs/TASK-278.md, -fr1.md.
 
 Review:
--
+- Orchestrator, 2026-12-03: code read. Code review (Astra) found 3 blocking: two focuses shared a check number, a focus could be missed as the page was covered (pre-existing), and the stuck-check test passed while covered; all fixed in fr1 (listeners for the gate's lifetime, every focus bumps the number, role-based asserts). Second reviewer (Neon) unavailable (quota); fr1 not re-reviewed; owner accepted. Merged 0564e07.
