@@ -1,10 +1,10 @@
 Title: Release build script for the second service
 
-Status: In-Review
+Status: Completed
 Size: S
 Tier: major — deploy: makes the archive the host installs
 Milestone: M2 — R1
-Base: the local `main` commit that marks this ticket Ready
+Base: 74d5c9c
 Branch: codex/TASK-273
 Contract: docs/superpowers/specs/2026-11-24-r1-sign-in-second-service.md (local-only), "Deploying" (Build)
 After: TASK-270. Split 2026-12-03 after its plan check into this (build), TASK-279 (deploy) and TASK-280 (restore and rollback).
@@ -60,7 +60,7 @@ Plan:
 - (S)
 
 Handoff:
--
+- Head ffcb8c4 (build 1e68fe7, runner fix 80c7b1d for BSD tar AppleDouble files, review fix round 1). Gates: full suite 2866 passed / 38 skipped, API 94, deploy files 48 (incl. the real Docker build), frontend 55. Private handoff: marcedit-web-coordination/handoffs/TASK-273.md, -fr1.md.
 
 Review:
--
+- Orchestrator, 2026-12-03: code read. Code review (Astra) BLOCKING: 9 of 14 fixed in fr1 (exports pinned to one SHA, archive limited to package/api/lib/schemas, archive and checksum staged then moved, untracked files always counted, no tar xattrs, test skips, anchored ignore); 5 declined (committed-only input, owner's own Git config, NOTE level). Neon unavailable (quota); fr1 not re-reviewed; owner accepted. Merged 546fb44.
