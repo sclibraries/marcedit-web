@@ -7,7 +7,7 @@ Milestone: M2 — R1
 Base: the local `main` commit that adds this ticket
 Branch: codex/TASK-274
 Contract: docs/superpowers/specs/2026-11-24-r1-sign-in-second-service.md (local-only)
-After: TASK-280. The scripts call exactly `sudo -n /bin/systemctl stop|start marcedit-next.service` and probe `http://127.0.0.1:8503/marcedit-next/api/v1/health`; the unit runs the venv as `.venv/bin/python -m …` only; the owner runs `scripts/next/deploy.sh` and `rollback.sh` from the folder the archive was copied to, outside `releases/` (TASK-279/280).
+After: TASK-282. The scripts call exactly `sudo -n /bin/systemctl stop|start marcedit-next.service` and probe `http://127.0.0.1:8503/marcedit-next/api/v1/health`; the unit runs the venv as `.venv/bin/python -m …` only; the owner runs `scripts/next/deploy.sh` and `rollback.sh` from the folder the archive was copied to, outside `releases/` (TASK-279..282).
 
 Why:
 - ITS needs exact files to install, and the service must not be able to reach
@@ -24,7 +24,7 @@ Out of scope:
 - The worker unit (R3), switchover, existing deploy files.
 
 Likely files:
-- `deploy/next/*`, `docs/next-service.md`, `tests/test_next_deploy.py`
+- `deploy/next/*`, `docs/next-service.md`, `tests/test_next_units.py` (host; `tests/test_next_deploy.py` is Linux-only, TASK-279..282)
 
 Acceptance tests:
 - The unit can write only its own `data/`, can't reach production's folder and
@@ -40,7 +40,7 @@ Acceptance tests:
   assuming a later one (the orchestrator reads it as ITS would).
 
 Verification:
-- Host: `python3 -m pytest -ra tests/test_next_deploy.py`
+- Host: `python3 -m pytest -ra tests/test_next_units.py`
 - Host: `python3 -m pytest tests/test_deploy_units.py tests/test_docker_compose_config.py`
 - The Apache check as a script the orchestrator can rerun, output pasted.
 

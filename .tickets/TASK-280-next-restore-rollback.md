@@ -1,74 +1,69 @@
-Title: Restore and manual rollback for the second service
+Title: Data backup and restore for the second service
 
 Status: Todo
-Size: M
-Tier: major — deploy: replaces the service's data
+Size: S
+Tier: major — storage: copies and replaces the service's data
 Milestone: M2 — R1
 Base: the local `main` commit that marks this ticket Ready
 Branch: codex/TASK-280
-Contract: docs/superpowers/specs/2026-11-24-r1-sign-in-second-service.md (local-only), "Deploying" (on failure, Rollback, restore failing)
-After: TASK-279 (split from TASK-273, 2026-12-03). Decisions: marcedit-web-coordination/docs/decisions/2026-12-03-task-273-package-source-and-same-sha.md
+Contract: docs/superpowers/specs/2026-11-24-r1-sign-in-second-service.md (local-only), "Service", "Deploying"
+Decisions: marcedit-web-coordination/docs/decisions/2026-12-03-task-273-package-source-and-same-sha.md (PyPI on the host; an installed SHA refuses, also after a rollback)
+After: TASK-279 (re-planned 2026-12-03).
 
 Why:
-- A bad release must undo itself, and the owner must be able to go back to a
-  named backup by hand, with exactly the data it held.
+- A deploy keeps a whole copy of the data it can go back to, and going back
+  puts exactly that copy in place, never a mix.
 
-Scope:
-- `scripts/next/common.sh`: one restore, used by both: move `data/` aside,
-  copy the backup's whole `data/` in its place (never merged: SQLite's `-wal`
-  and `-shm` go with it), keep modes, switch `current` to the manifest's
-  release, start, wait for health. If any step fails, the service stays
-  stopped, the backup and the moved-aside data are kept, and the message
-  names both.
-- `scripts/next/deploy.sh`: start or health failing after the switch → stop,
-  restore the backup just taken, exit non-zero. First deploy (no backup):
-  stop, remove `current`, exit non-zero with a message.
-- `scripts/next/rollback.sh <backup-name>`: the same checks as deploy (user,
-  root, links, lock) and, before stopping anything, refuses a backup that is
-  missing, has no manifest, names a release not in `releases/`, or resolves
-  outside `backups/`. Then stop and restore.
-- Rollback to A doesn't make B deployable again (owner, 2026-12-03): a new
-  SHA rolls forward; the script says so when it finishes.
+Scope (`scripts/next/common.sh`, no service control here):
+- `backup_data <release>`: `mkdir` (not `-p`) a new `backups/<UTC
+  time>`, refusing if the name exists; `cp -a data` into it; write
+  `manifest` (one line: the release SHA) last. On failure remove only the
+  folder this call created; an existing backup is never touched.
+- `check_backup <name>`: `<name>` is a plain folder directly under
+  `backups/` (no `/`, no `..`, not a symlink), with a real `data/`
+  folder and a regular `manifest` naming one SHA that is a real folder
+  directly under `releases/`.
+- `restore_data <name>`: `check_backup`; move `data` to a new
+  `data.before-<UTC time>` (refusing an existing name); `cp -a` the
+  backup's `data` to `data`. On failure it reports where the old data
+  and the backup are (both kept); if the move itself failed, the old data is
+  still at `data` and it says so.
 
 Out of scope:
-- Units, sudoers, Apache, watchdog (TASK-274); deploy's checks and backup
-  (TASK-279).
+- Stopping and starting, switching `current` (TASK-281, TASK-282).
 
 Likely files:
-- `scripts/next/common.sh`, `scripts/next/deploy.sh`, `scripts/next/rollback.sh`,
-  `tests/test_next_deploy.py`
+- `scripts/next/common.sh`, `tests/test_next_deploy.py`
 
-Acceptance tests (in `tests/test_next_deploy.py`, reusing TASK-279's
-stand-ins):
-- Deploy A → B with B failing health: A runs again on exactly A's data. The
-  data is a real SQLite database whose last row exists only in the `-wal`
-  (written by a process that exits without closing; the test first shows a
-  copy of the main file alone lacks it); B's later writes are gone, and no
-  file B created remains. Why: a failed release never keeps or merges its
-  data.
-- B's start failing: same result.
-- First deploy failing health: service stopped, no `current`, exit non-zero.
-- A → B → `rollback.sh <backup before B>`: A runs on A's data; the `sudo`
-  calls are stop then start of `marcedit-next.service`; deploying B again
-  refuses. Why: the manual path works and the same-SHA rule holds.
-- Rollback refuses, with no `sudo` call and nothing changed: missing backup,
-  no manifest, unknown release, `../` or a symlink out of `backups/`, lock
-  held. Why: a bad rollback can't take the service down.
-- A restore that fails (a `cp` stand-in failing mid-copy): service stopped,
-  backup and moved-aside data both kept and named.
-- Restored `0700`/`0600` modes are kept under a permissive umask (`stat`).
+Acceptance tests (functions called through `bash -c 'source …'` in a
+temporary root):
+- Backup then restore brings back exactly the old data: a real SQLite
+  database whose last row is only in the `-wal` (written by a process that
+  exits without closing; the test first shows that the main file copied alone
+  lacks the row), and the `-wal` and `-shm` files are byte-for-byte the
+  backed-up ones before SQLite opens them; rows and files added after the
+  backup are gone. Why: never a merge of two states.
+- Modes: `0700` folders and `0600` files keep them in the backup and after
+  restore, under umask 000 (`stat`).
+- A `cp` stand-in that writes part and fails: the partial backup is
+  removed and has no manifest; a backup whose name already exists is left
+  byte-for-byte unchanged and the call refuses.
+- `check_backup` refuses (parametrized): missing, `../x`, a symlink out,
+  no manifest, manifest a symlink, two lines, unknown release, `data` a
+  symlink or missing.
+- Restore failing mid-copy keeps `data.before-*` and the backup and names
+  both.
 
 Verification:
 - Worker (sandbox): `for f in scripts/next/*.sh; do bash -n "$f" || exit 1; done`.
-  The tests need Linux (`flock`, bash 5); mark them "not shown".
-- Runner (`host_gates`): the full suite in `marcedit-web:r1` (runs these
-  tests), the API tests in `python:3.9-slim`, the host deploy-file tests, the
-  frontend in `node:24-slim`.
+  The Mac has no `flock` and an old bash, so the tests cannot run there; mark
+  them "not shown" with the reason.
+- Runner (`host_gates`): the full suite in `marcedit-web:r1` (Linux, bash 5,
+  `flock`, Python 3.9; runs `tests/test_next_*.py`), the API tests in
+  `python:3.9-slim`, the host deploy-file tests, the frontend in `node:24-slim`.
 
 Plan:
-1. Restore in `common.sh`; deploy's failure path calls it.
-2. `rollback.sh`: checks, then restore.
-3. Tests.
+- (S)
 
 Handoff:
 -
