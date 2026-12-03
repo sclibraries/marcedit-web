@@ -1,6 +1,6 @@
 Title: Release build script for the second service
 
-Status: Ready
+Status: In-Review
 Size: S
 Tier: major — deploy: makes the archive the host installs
 Milestone: M2 — R1
