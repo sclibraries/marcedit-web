@@ -18,7 +18,7 @@ import pytest
 if sys.platform != "linux":
     pytest.skip("second-service deploy tests require Linux", allow_module_level=True)
 if shutil.which("flock") is None:
-    pytest.skip("second-service deploy tests require flock", allow_module_level=True)
+    raise RuntimeError("second-service deploy tests require flock on Linux")
 
 import fcntl
 
@@ -29,8 +29,10 @@ COMMON_SCRIPT = REPO_ROOT / "scripts/next/common.sh"
 RELEASE_SHA = "a" * 40
 
 
-def _release_archive(directory: Path, requirements: str = "") -> Path:
-    release_name = f"marcedit-next-{RELEASE_SHA}"
+def _release_archive(
+    directory: Path, requirements: str = "", release_sha: str = RELEASE_SHA
+) -> Path:
+    release_name = f"marcedit-next-{release_sha}"
     archive_path = directory / f"{release_name}.tar.gz"
     files = {
         f"{release_name}/requirements-api.txt": requirements.encode(),
@@ -87,14 +89,16 @@ def _environment(tmp_path: Path, root: Path, user: str = "marcedit-next") -> tup
     return env, sudo_calls
 
 
-def _run_deploy(archive_path: Path, env: dict) -> subprocess.CompletedProcess:
+def _run_deploy(
+    archive_path: Path, env: dict, timeout: int = 60
+) -> subprocess.CompletedProcess:
     return subprocess.run(
         ["bash", str(DEPLOY_SCRIPT), str(archive_path)],
         cwd=REPO_ROOT,
         env=env,
         capture_output=True,
         text=True,
-        timeout=60,
+        timeout=timeout,
     )
 
 
@@ -141,9 +145,12 @@ def _snapshot(root: Path) -> dict:
         "lock_symlink",
         "current_dangling",
         "current_outside_releases",
+        "current_missing_parent_traversal",
+        "current_temporary_release",
         "checksum_names_other_file",
         "checksum_digest_wrong",
         "sha_already_installed",
+        "uppercase_sha_archive",
         "lock_held",
     ],
 )
@@ -199,14 +206,29 @@ def test_refusals_leave_the_tree_unchanged_and_never_use_sudo(
         outside = tmp_path / "outside-release"
         outside.mkdir()
         (root / "current").symlink_to(outside, target_is_directory=True)
+    elif case == "current_missing_parent_traversal":
+        (root / "releases" / RELEASE_SHA).mkdir()
+        (root / "current").symlink_to(
+            f"releases/missing/../{RELEASE_SHA}", target_is_directory=True
+        )
+    elif case == "current_temporary_release":
+        (root / "releases" / f".tmp-{RELEASE_SHA}").mkdir()
+        (root / "current").symlink_to(
+            f"releases/.tmp-{RELEASE_SHA}", target_is_directory=True
+        )
     elif case == "checksum_names_other_file":
         checksum_path = archive_path.with_name(archive_path.name + ".sha256")
         digest = hashlib.sha256(archive_path.read_bytes()).hexdigest()
+        archive_path.with_name("different.tar.gz").write_bytes(archive_path.read_bytes())
         checksum_path.write_text(f"{digest}  different.tar.gz\n")
     elif case == "checksum_digest_wrong":
         checksum_path = archive_path.with_name(archive_path.name + ".sha256")
         checksum_path.write_text(f"{'0' * 64}  {archive_path.name}\n")
     elif case == "sha_already_installed":
+        (root / "releases" / RELEASE_SHA).mkdir()
+        (root / "releases" / RELEASE_SHA / "marker").write_text("installed\n")
+    elif case == "uppercase_sha_archive":
+        archive_path = _release_archive(tmp_path, release_sha=RELEASE_SHA.upper())
         (root / "releases" / RELEASE_SHA).mkdir()
         (root / "releases" / RELEASE_SHA / "marker").write_text("installed\n")
 
@@ -221,7 +243,7 @@ def test_refusals_leave_the_tree_unchanged_and_never_use_sudo(
             fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
             before = _snapshot(tmp_path)
             try:
-                result = _run_deploy(archive_path, env)
+                result = _run_deploy(archive_path, env, timeout=5)
             finally:
                 fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
     else:
@@ -244,6 +266,9 @@ def test_release_installs_directly_and_venv_survives_rename(tmp_path: Path) -> N
     archive_path = _release_archive(tmp_path)
     env, sudo_calls = _environment(tmp_path, root)
     env["MARCEDIT_NEXT_EXTRA_PROTECTED"] = str(protected)
+    stale_temp = root / "releases" / f".tmp-{RELEASE_SHA}"
+    stale_temp.mkdir()
+    (stale_temp / "stray").write_text("interrupted install\n")
 
     result = _run_deploy(archive_path, env)
 
@@ -252,6 +277,7 @@ def test_release_installs_directly_and_venv_survives_rename(tmp_path: Path) -> N
     assert (release / "requirements-api.txt").is_file()
     assert (release / "frontend/dist/index.html").read_text() == "release frontend\n"
     assert not list((root / "releases").glob(".tmp-*"))
+    assert not (stale_temp / "stray").exists()
     python = release / ".venv/bin/python"
     probe = "import pathlib, pip, sys; print(sys.prefix); print(pathlib.Path(pip.__file__).resolve())"
     result = subprocess.run(
