@@ -167,12 +167,16 @@ it('keeps the draft through expiry, returns a late save after uncovering, and wa
   vi.stubGlobal('fetch', fetchMock);
   let resolveFirstSave!: (response: Response) => void;
   const firstSave = new Promise<Response>((resolve) => { resolveFirstSave = resolve; });
-  let resolveFocusCheck!: (response: Response) => void;
-  const focusCheck = new Promise<Response>((resolve) => { resolveFocusCheck = resolve; });
+  let resolveFirstFocusCheck!: (response: Response) => void;
+  const firstFocusCheck = new Promise<Response>((resolve) => { resolveFirstFocusCheck = resolve; });
+  let resolveSecondFocusCheck!: (response: Response) => void;
+  const secondFocusCheck = new Promise<Response>((resolve) => { resolveSecondFocusCheck = resolve; });
 
   fetchMock.mockResolvedValueOnce(approved());
   fetchMock.mockReturnValueOnce(firstSave);
   fetchMock.mockResolvedValueOnce(opaqueRedirect());
+  fetchMock.mockReturnValueOnce(firstFocusCheck);
+  fetchMock.mockReturnValueOnce(secondFocusCheck);
   renderProtected();
 
   const input = await screen.findByLabelText('Draft') as HTMLInputElement;
@@ -195,11 +199,13 @@ it('keeps the draft through expiry, returns a late save after uncovering, and wa
   expect(document.activeElement).toBe(signIn);
 
   await act(async () => { resolveFirstSave(apiResponse(200, '1', { saved: true })); });
-  fetchMock.mockReturnValueOnce(focusCheck);
   fireEvent.focus(window);
   fireEvent.focus(window);
-  await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(4));
-  await act(async () => { resolveFocusCheck(approved('admin')); });
+  await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(5));
+  await act(async () => {
+    resolveFirstFocusCheck(approved('admin'));
+    resolveSecondFocusCheck(approved('admin'));
+  });
 
   expect(await screen.findByText('Role: admin')).toBeTruthy();
   expect(screen.getByText('Saved 1')).toBeTruthy();
@@ -212,7 +218,7 @@ it('keeps the draft through expiry, returns a late save after uncovering, and wa
     fetchMock.mock.calls.filter(([url]) => String(url).includes('/test-change')).length,
   ).toBe(2));
   expect(await screen.findByText('Saved 2')).toBeTruthy();
-  expect(fetchMock).toHaveBeenCalledTimes(5);
+  expect(fetchMock).toHaveBeenCalledTimes(6);
 });
 
 it.each([
@@ -248,6 +254,122 @@ it.each([
     expect(await screen.findByRole('button', { name: 'Reload' })).toBeTruthy();
     expect(screen.queryByLabelText('Draft')).toBeNull();
   }
+});
+
+it.each([
+  { name: 'window blur', event: 'blur' },
+  { name: 'document becoming hidden', event: 'hidden' },
+  { name: 'an ordinary call ending the session', event: 'session-ended' },
+])('drops a focus answer after $name so it cannot reveal the covered draft', async ({ event }) => {
+  const fetchMock = vi.fn<typeof fetch>();
+  vi.stubGlobal('fetch', fetchMock);
+  let resolveFocusCheck!: (response: Response) => void;
+  const focusCheck = new Promise<Response>((resolve) => { resolveFocusCheck = resolve; });
+  let resolveFirstExpiration!: (response: Response) => void;
+  const firstExpiration = new Promise<Response>((resolve) => { resolveFirstExpiration = resolve; });
+  let resolveSecondExpiration!: (response: Response) => void;
+  const secondExpiration = new Promise<Response>((resolve) => { resolveSecondExpiration = resolve; });
+
+  fetchMock.mockResolvedValueOnce(approved());
+  if (event === 'session-ended') {
+    fetchMock.mockReturnValueOnce(firstExpiration);
+    fetchMock.mockReturnValueOnce(secondExpiration);
+  } else {
+    fetchMock.mockResolvedValueOnce(opaqueRedirect());
+  }
+  renderProtected();
+
+  await screen.findByLabelText('Draft');
+  fireEvent.click(screen.getByRole('button', { name: 'Expire' }));
+  if (event === 'session-ended') {
+    fireEvent.click(screen.getByRole('button', { name: 'Expire' }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+    await act(async () => { resolveFirstExpiration(opaqueRedirect()); });
+  }
+  await screen.findByRole('dialog');
+
+  fetchMock.mockReturnValueOnce(focusCheck);
+  fireEvent.focus(window);
+  await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(event === 'session-ended' ? 4 : 3));
+
+  if (event === 'blur') {
+    fireEvent.blur(window);
+  } else if (event === 'hidden') {
+    const previousHidden = Object.getOwnPropertyDescriptor(document, 'hidden');
+    try {
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+      document.dispatchEvent(new Event('visibilitychange'));
+    } finally {
+      if (previousHidden) {
+        Object.defineProperty(document, 'hidden', previousHidden);
+      } else {
+        Reflect.deleteProperty(document, 'hidden');
+      }
+    }
+  } else {
+    await act(async () => { resolveSecondExpiration(opaqueRedirect()); });
+  }
+
+  await act(async () => { resolveFocusCheck(approved()); });
+  expect(screen.getByRole('dialog')).toBeTruthy();
+
+  fetchMock.mockResolvedValueOnce(approved('cataloger', otherEmail));
+  fireEvent.focus(window);
+  expect(await screen.findByRole('button', { name: 'Reload' })).toBeTruthy();
+  expect(screen.queryByLabelText('Draft')).toBeNull();
+  expect(fetchMock).toHaveBeenCalledTimes(event === 'session-ended' ? 5 : 4);
+});
+
+it('starts a new focus check after blur while an earlier check is pending', async () => {
+  const fetchMock = vi.fn<typeof fetch>();
+  vi.stubGlobal('fetch', fetchMock);
+  let resolveFirstCheck!: (response: Response) => void;
+  const firstCheck = new Promise<Response>((resolve) => { resolveFirstCheck = resolve; });
+  let resolveSecondCheck!: (response: Response) => void;
+  const secondCheck = new Promise<Response>((resolve) => { resolveSecondCheck = resolve; });
+
+  fetchMock.mockResolvedValueOnce(approved());
+  fetchMock.mockResolvedValueOnce(opaqueRedirect());
+  fetchMock.mockReturnValueOnce(firstCheck);
+  fetchMock.mockReturnValueOnce(secondCheck);
+  renderProtected();
+
+  await screen.findByLabelText('Draft');
+  fireEvent.click(screen.getByRole('button', { name: 'Expire' }));
+  await screen.findByRole('dialog');
+  fireEvent.focus(window);
+  await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+  fireEvent.blur(window);
+  fireEvent.focus(window);
+  await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(4));
+
+  await act(async () => { resolveFirstCheck(approved()); });
+  expect(screen.getByRole('dialog')).toBeTruthy();
+  await act(async () => { resolveSecondCheck(approved()); });
+  expect(await screen.findByText(`Signed in as ${email}`)).toBeTruthy();
+});
+
+it('drops a stale focus answer on the sign-in-needed screen until a current check succeeds', async () => {
+  const fetchMock = vi.fn<typeof fetch>();
+  vi.stubGlobal('fetch', fetchMock);
+  let resolveFocusCheck!: (response: Response) => void;
+  const focusCheck = new Promise<Response>((resolve) => { resolveFocusCheck = resolve; });
+  fetchMock.mockResolvedValueOnce(opaqueRedirect());
+  fetchMock.mockReturnValueOnce(focusCheck);
+  renderProtected();
+
+  expect(await screen.findByRole('heading', { name: 'Sign in to continue' })).toBeTruthy();
+  fireEvent.focus(window);
+  await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+  fireEvent.blur(window);
+  await act(async () => { resolveFocusCheck(approved()); });
+
+  expect(screen.getByRole('heading', { name: 'Sign in to continue' })).toBeTruthy();
+  expect(screen.queryByLabelText('Draft')).toBeNull();
+  fetchMock.mockResolvedValueOnce(approved());
+  fireEvent.focus(window);
+  expect(await screen.findByLabelText('Draft')).toBeTruthy();
+  expect(fetchMock).toHaveBeenCalledTimes(3);
 });
 
 it.each([

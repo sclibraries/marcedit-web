@@ -54,7 +54,7 @@ export default function AccessGate({ children }: { children: ReactNode }) {
   const accessRef = useRef(access);
   const pageEnded = useRef(false);
   const checkingMe = useRef(false);
-  const checkingFocus = useRef(false);
+  const focusCheckVersion = useRef(0);
   const signInButton = useRef<HTMLButtonElement>(null);
 
   const replaceAccess = (next: AccessState) => {
@@ -91,28 +91,42 @@ export default function AccessGate({ children }: { children: ReactNode }) {
     }
 
     async function checkOnFocus() {
-      if (checkingFocus.current) {
+      const versionAtStart = focusCheckVersion.current;
+      const result = await apiGet<SmithMetadataStudioAPIIdentity>('me');
+      if (versionAtStart !== focusCheckVersion.current) {
         return;
       }
-      checkingFocus.current = true;
-      try {
-        const result = await apiGet<SmithMetadataStudioAPIIdentity>('me');
-        const current = accessRef.current;
-        const next = current.kind === 'covered'
-          ? accessStateAfterFocus(current, result)
-          : current.kind === 'sign-in-needed'
-            ? accessStateFromMe(result)
-            : current;
-        if (next !== current) {
-          replaceAccess(next);
-        }
-      } finally {
-        checkingFocus.current = false;
+
+      const current = accessRef.current;
+      let next = current;
+      if (current.kind === 'covered') {
+        next = accessStateAfterFocus(current, result);
+      } else if (current.kind === 'sign-in-needed') {
+        next = accessStateFromMe(result);
+      }
+      if (next !== current) {
+        replaceAccess(next);
+      }
+    }
+
+    function invalidateOnBlur() {
+      focusCheckVersion.current += 1;
+    }
+
+    function invalidateWhenHidden() {
+      if (document.hidden) {
+        focusCheckVersion.current += 1;
       }
     }
 
     window.addEventListener('focus', checkOnFocus);
-    return () => window.removeEventListener('focus', checkOnFocus);
+    window.addEventListener('blur', invalidateOnBlur);
+    document.addEventListener('visibilitychange', invalidateWhenHidden);
+    return () => {
+      window.removeEventListener('focus', checkOnFocus);
+      window.removeEventListener('blur', invalidateOnBlur);
+      document.removeEventListener('visibilitychange', invalidateWhenHidden);
+    };
   }, [access.kind]);
 
   useEffect(() => {
@@ -126,6 +140,9 @@ export default function AccessGate({ children }: { children: ReactNode }) {
       return null;
     }
     const result = await request();
+    if (result.kind === 'session-ended') {
+      focusCheckVersion.current += 1;
+    }
     if (pageEnded.current) {
       return null;
     }
