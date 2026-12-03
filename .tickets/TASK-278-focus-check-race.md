@@ -1,6 +1,6 @@
 Title: Drop a focus check that an event in the tab made stale
 
-Status: Ready
+Status: In-Review
 Size: S
 Tier: major — auth: decides whose page is uncovered
 Milestone: M2 — R1

@@ -25,6 +25,11 @@ type AccessContextValue = {
 
 const AccessContext = createContext<AccessContextValue | null>(null);
 
+function bumpFocusCheckVersion(version: { current: number }): number {
+  version.current += 1;
+  return version.current;
+}
+
 export function useAccess(): AccessContextValue {
   const context = useContext(AccessContext);
   if (!context) {
@@ -54,7 +59,7 @@ export default function AccessGate({ children }: { children: ReactNode }) {
   const accessRef = useRef(access);
   const pageEnded = useRef(false);
   const checkingMe = useRef(false);
-  const checkingFocus = useRef(false);
+  const focusCheckVersion = useRef(0);
   const signInButton = useRef<HTMLButtonElement>(null);
 
   const replaceAccess = (next: AccessState) => {
@@ -86,34 +91,49 @@ export default function AccessGate({ children }: { children: ReactNode }) {
   }, [checkInitialAccess]);
 
   useEffect(() => {
-    if (access.kind !== 'covered' && access.kind !== 'sign-in-needed') {
-      return undefined;
-    }
-
     async function checkOnFocus() {
-      if (checkingFocus.current) {
+      const current = accessRef.current;
+      if (current.kind !== 'covered' && current.kind !== 'sign-in-needed') {
         return;
       }
-      checkingFocus.current = true;
-      try {
-        const result = await apiGet<SmithMetadataStudioAPIIdentity>('me');
-        const current = accessRef.current;
-        const next = current.kind === 'covered'
-          ? accessStateAfterFocus(current, result)
-          : current.kind === 'sign-in-needed'
-            ? accessStateFromMe(result)
-            : current;
-        if (next !== current) {
-          replaceAccess(next);
-        }
-      } finally {
-        checkingFocus.current = false;
+
+      const versionAtStart = bumpFocusCheckVersion(focusCheckVersion);
+      const result = await apiGet<SmithMetadataStudioAPIIdentity>('me');
+      if (versionAtStart !== focusCheckVersion.current) {
+        return;
+      }
+
+      const latest = accessRef.current;
+      let next = latest;
+      if (latest.kind === 'covered') {
+        next = accessStateAfterFocus(latest, result);
+      } else if (latest.kind === 'sign-in-needed') {
+        next = accessStateFromMe(result);
+      }
+      if (next !== latest) {
+        replaceAccess(next);
+      }
+    }
+
+    function invalidateOnBlur() {
+      bumpFocusCheckVersion(focusCheckVersion);
+    }
+
+    function invalidateWhenHidden() {
+      if (document.hidden) {
+        bumpFocusCheckVersion(focusCheckVersion);
       }
     }
 
     window.addEventListener('focus', checkOnFocus);
-    return () => window.removeEventListener('focus', checkOnFocus);
-  }, [access.kind]);
+    window.addEventListener('blur', invalidateOnBlur);
+    document.addEventListener('visibilitychange', invalidateWhenHidden);
+    return () => {
+      window.removeEventListener('focus', checkOnFocus);
+      window.removeEventListener('blur', invalidateOnBlur);
+      document.removeEventListener('visibilitychange', invalidateWhenHidden);
+    };
+  }, []);
 
   useEffect(() => {
     if (access.kind === 'covered') {
@@ -126,6 +146,9 @@ export default function AccessGate({ children }: { children: ReactNode }) {
       return null;
     }
     const result = await request();
+    if (result.kind === 'session-ended') {
+      bumpFocusCheckVersion(focusCheckVersion);
+    }
     if (pageEnded.current) {
       return null;
     }
