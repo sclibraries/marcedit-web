@@ -6,6 +6,7 @@ import hashlib
 import io
 import os
 import shutil
+import sqlite3
 import stat
 import subprocess
 import sys
@@ -308,3 +309,240 @@ def test_offline_requirement_failure_removes_temporary_release(tmp_path: Path) -
     assert not list((root / "releases").glob(".tmp-*"))
     assert not (root / "releases" / RELEASE_SHA).exists()
     assert not sudo_calls.exists()
+
+
+def _run_next_function(env: dict, function: str, *args: str, umask_000: bool = False):
+    prefix = "umask 000; " if umask_000 else ""
+    script = prefix + 'source "$1"; action="$2"; shift 2; "$action" "$@"'
+    return subprocess.run(
+        ["bash", "-c", script, "_", str(COMMON_SCRIPT), function, *args],
+        cwd=REPO_ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=15,
+    )
+
+
+def _freeze_next_time(fake_bin: Path, timestamp: str = "20261203T120000Z") -> None:
+    command = fake_bin / "date"
+    command.write_text(f"#!/bin/sh\nprintf '%s\\n' '{timestamp}'\n")
+    command.chmod(0o755)
+
+
+def _fail_after_copying_first_file(fake_bin: Path) -> None:
+    command = fake_bin / "cp"
+    command.write_text(
+        "#!/bin/sh\n"
+        "source=$3\n"
+        "destination=$4\n"
+        "mkdir -p \"$destination/data\"\n"
+        "/bin/cp -a \"$source/first\" \"$destination/data/\"\n"
+        "exit 1\n"
+    )
+    command.chmod(0o755)
+
+
+def test_backup_restore_preserves_wal_and_replaces_all_data(tmp_path: Path) -> None:
+    """A restore uses the complete saved state, including SQLite's uncheckpointed WAL."""
+    root = tmp_path / "service"
+    _service_root(root)
+    (root / "releases" / RELEASE_SHA).mkdir()
+    env, _ = _environment(tmp_path, root)
+    database = root / "data" / "marcedit.db"
+    create_wal_database = (
+        "import os, sqlite3, sys\n"
+        "connection = sqlite3.connect(sys.argv[1])\n"
+        "connection.execute('PRAGMA journal_mode=WAL')\n"
+        "connection.execute('PRAGMA wal_autocheckpoint=0')\n"
+        "connection.execute('CREATE TABLE items (value TEXT)')\n"
+        "connection.commit()\n"
+        "connection.execute('PRAGMA wal_checkpoint(TRUNCATE)')\n"
+        "connection.execute('INSERT INTO items VALUES (?)', ('wal-only',))\n"
+        "connection.commit()\n"
+        "os._exit(0)\n"
+    )
+    subprocess.run(
+        [sys.executable, "-c", create_wal_database, str(database)],
+        check=True,
+        timeout=15,
+    )
+    assert Path(str(database) + "-wal").is_file()
+    assert Path(str(database) + "-shm").is_file()
+
+    scratch_database = tmp_path / "main-only.db"
+    shutil.copy2(database, scratch_database)
+    with sqlite3.connect(scratch_database) as connection:
+        assert connection.execute("SELECT value FROM items").fetchall() == []
+
+    backup_result = _run_next_function(env, "backup_data", RELEASE_SHA)
+    assert backup_result.returncode == 0, backup_result.stdout + backup_result.stderr
+    backup = next((root / "backups").iterdir())
+    assert (backup / "manifest").read_text() == f"{RELEASE_SHA}\n"
+    saved_wal = (backup / "data" / "marcedit.db-wal").read_bytes()
+    saved_shm = (backup / "data" / "marcedit.db-shm").read_bytes()
+    assert saved_wal
+
+    with sqlite3.connect(database) as connection:
+        connection.execute("INSERT INTO items VALUES (?)", ("after-backup",))
+        connection.commit()
+    (root / "data" / "after-backup.txt").write_text("remove me\n")
+
+    restore_result = _run_next_function(env, "restore_data", backup.name)
+    assert restore_result.returncode == 0, restore_result.stdout + restore_result.stderr
+    restored_database = root / "data" / "marcedit.db"
+    assert Path(str(restored_database) + "-wal").read_bytes() == saved_wal
+    assert Path(str(restored_database) + "-shm").read_bytes() == saved_shm
+    assert not (root / "data" / "after-backup.txt").exists()
+    with sqlite3.connect(restored_database) as connection:
+        assert connection.execute("SELECT value FROM items").fetchall() == [
+            ("wal-only",)
+        ]
+
+
+def test_backup_and_restore_keep_private_modes_under_zero_umask(tmp_path: Path) -> None:
+    """Copying data preserves its private directory and file modes regardless of umask."""
+    root = tmp_path / "service"
+    _service_root(root)
+    (root / "releases" / RELEASE_SHA).mkdir()
+    private_dir = root / "data" / "private"
+    private_dir.mkdir()
+    private_file = private_dir / "record.txt"
+    private_file.write_text("private\n")
+    (root / "data").chmod(0o700)
+    private_dir.chmod(0o700)
+    private_file.chmod(0o600)
+    env, _ = _environment(tmp_path, root)
+
+    backup_result = _run_next_function(env, "backup_data", RELEASE_SHA, umask_000=True)
+    assert backup_result.returncode == 0, backup_result.stdout + backup_result.stderr
+    backup = next((root / "backups").iterdir())
+    assert stat.S_IMODE(backup.stat().st_mode) == 0o700
+    assert stat.S_IMODE((backup / "data").stat().st_mode) == 0o700
+    assert stat.S_IMODE((backup / "data" / "private").stat().st_mode) == 0o700
+    assert (
+        stat.S_IMODE((backup / "data" / "private" / "record.txt").stat().st_mode)
+        == 0o600
+    )
+
+    restore_result = _run_next_function(env, "restore_data", backup.name, umask_000=True)
+    assert restore_result.returncode == 0, restore_result.stdout + restore_result.stderr
+    assert stat.S_IMODE((root / "data").stat().st_mode) == 0o700
+    assert stat.S_IMODE((root / "data" / "private").stat().st_mode) == 0o700
+    assert (
+        stat.S_IMODE((root / "data" / "private" / "record.txt").stat().st_mode)
+        == 0o600
+    )
+
+
+def test_failed_backup_cleans_partial_and_refuses_existing_name(tmp_path: Path) -> None:
+    """A failed copy leaves no partial backup and never overwrites a prior one."""
+    root = tmp_path / "service"
+    _service_root(root)
+    (root / "releases" / RELEASE_SHA).mkdir()
+    (root / "data" / "first").write_text("first\n")
+    (root / "data" / "second").write_text("second\n")
+    env, _ = _environment(tmp_path, root)
+    fake_bin = Path(env["PATH"].split(os.pathsep)[0])
+    _freeze_next_time(fake_bin)
+    _fail_after_copying_first_file(fake_bin)
+
+    result = _run_next_function(env, "backup_data", RELEASE_SHA)
+    assert result.returncode != 0
+    partial_backup = root / "backups" / "20261203T120000Z"
+    assert not partial_backup.exists()
+    assert not (partial_backup / "manifest").exists()
+
+    existing_backup = root / "backups" / "20261203T120000Z"
+    existing_backup.mkdir(mode=0o700)
+    (existing_backup / "marker").write_bytes(b"leave unchanged\n")
+    before = _snapshot(root / "backups")
+    result = _run_next_function(env, "backup_data", RELEASE_SHA)
+    assert result.returncode != 0
+    assert _snapshot(root / "backups") == before
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "missing",
+        "traversal",
+        "symlink_out",
+        "no_manifest",
+        "manifest_symlink",
+        "two_lines",
+        "unknown_release",
+        "data_symlink",
+        "data_missing",
+    ],
+)
+def test_check_backup_refuses_invalid_backup_layout(tmp_path: Path, case: str) -> None:
+    root = tmp_path / "service"
+    _service_root(root)
+    (root / "releases" / RELEASE_SHA).mkdir()
+    backup_name = "backup"
+    backup = root / "backups" / backup_name
+    if case not in {"missing", "traversal", "symlink_out"}:
+        backup.mkdir()
+        (backup / "data").mkdir()
+        (backup / "manifest").write_text(f"{RELEASE_SHA}\n")
+    if case == "traversal":
+        backup_name = "../x"
+    elif case == "symlink_out":
+        outside = tmp_path / "outside"
+        outside.mkdir()
+        (outside / "data").mkdir()
+        (outside / "manifest").write_text(f"{RELEASE_SHA}\n")
+        backup.symlink_to(outside, target_is_directory=True)
+    elif case == "no_manifest":
+        (backup / "manifest").unlink()
+    elif case == "manifest_symlink":
+        (backup / "manifest").unlink()
+        target = tmp_path / "manifest-target"
+        target.write_text(f"{RELEASE_SHA}\n")
+        (backup / "manifest").symlink_to(target)
+    elif case == "two_lines":
+        (backup / "manifest").write_text(f"{RELEASE_SHA}\n{RELEASE_SHA}\n")
+    elif case == "unknown_release":
+        (backup / "manifest").write_text(f"{'b' * 40}\n")
+    elif case == "data_symlink":
+        (backup / "data").rmdir()
+        outside_data = tmp_path / "outside-data"
+        outside_data.mkdir()
+        (backup / "data").symlink_to(outside_data, target_is_directory=True)
+    elif case == "data_missing":
+        shutil.rmtree(backup / "data")
+
+    env, _ = _environment(tmp_path, root)
+    result = _run_next_function(env, "check_backup", backup_name)
+    assert result.returncode != 0, result.stdout + result.stderr
+
+
+def test_failed_restore_keeps_old_data_and_backup_locations(tmp_path: Path) -> None:
+    """A partial restore failure names and preserves the prior data and source backup."""
+    root = tmp_path / "service"
+    _service_root(root)
+    (root / "releases" / RELEASE_SHA).mkdir()
+    (root / "data" / "first").write_text("old first\n")
+    (root / "data" / "second").write_text("old second\n")
+    backup = root / "backups" / "saved"
+    backup.mkdir()
+    (backup / "data").mkdir()
+    (backup / "data" / "first").write_text("saved first\n")
+    (backup / "data" / "second").write_text("saved second\n")
+    (backup / "manifest").write_text(f"{RELEASE_SHA}\n")
+    backup_before = _snapshot(backup)
+    old_data_before = _snapshot(root / "data")
+    env, _ = _environment(tmp_path, root)
+    fake_bin = Path(env["PATH"].split(os.pathsep)[0])
+    _freeze_next_time(fake_bin)
+    _fail_after_copying_first_file(fake_bin)
+
+    result = _run_next_function(env, "restore_data", backup.name)
+
+    old_data = root / "data.before-20261203T120000Z"
+    assert result.returncode != 0
+    assert str(old_data) in result.stderr
+    assert str(backup) in result.stderr
+    assert _snapshot(old_data) == old_data_before
+    assert _snapshot(backup) == backup_before

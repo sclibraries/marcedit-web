@@ -230,3 +230,113 @@ install_release() {
     printf 'Unable to install release %s\n' "$archive_sha" >&2
     return 1
 }
+
+backup_data() {
+    local release_sha="${1:-}"
+    local release_dir
+    local backup_name
+    local backup_dir
+
+    if [[ ! "$release_sha" =~ ^[0-9a-f]{40}$ ]]; then
+        printf 'Invalid release SHA for backup\n' >&2
+        return 1
+    fi
+    release_dir="$MARCEDIT_NEXT_ROOT/releases/$release_sha"
+    if [[ ! -d "$release_dir" || -L "$release_dir" ]]; then
+        printf 'Release %s is not installed\n' "$release_sha" >&2
+        return 1
+    fi
+    backup_name="$(date -u +%Y%m%dT%H%M%SZ 2>/dev/null)" || {
+        printf 'Unable to get backup time\n' >&2
+        return 1
+    }
+    backup_dir="$MARCEDIT_NEXT_ROOT/backups/$backup_name"
+    if [[ -e "$backup_dir" || -L "$backup_dir" ]]; then
+        printf 'Backup %s already exists\n' "$backup_name" >&2
+        return 1
+    fi
+    if ! mkdir -m 0700 -- "$backup_dir" 2>/dev/null; then
+        printf 'Unable to create backup %s\n' "$backup_name" >&2
+        return 1
+    fi
+    if ! cp -a -- "$MARCEDIT_NEXT_ROOT/data" "$backup_dir/" 2>/dev/null; then
+        rm -rf -- "$backup_dir" 2>/dev/null || true
+        printf 'Unable to copy data into backup %s\n' "$backup_name" >&2
+        return 1
+    fi
+    if ! { printf '%s\n' "$release_sha" > "$backup_dir/manifest"; } 2>/dev/null; then
+        rm -rf -- "$backup_dir" 2>/dev/null || true
+        printf 'Unable to write backup manifest %s\n' "$backup_name" >&2
+        return 1
+    fi
+}
+
+check_backup() {
+    local name="${1:-}"
+    local backup_dir
+    local manifest
+    local -a manifest_lines
+
+    if [[ -z "$name" || "$name" == "." || "$name" == *'/'* \
+        || "$name" == *'..'* ]]; then
+        printf 'Invalid backup name\n' >&2
+        return 1
+    fi
+    backup_dir="$MARCEDIT_NEXT_ROOT/backups/$name"
+    if [[ ! -d "$backup_dir" || -L "$backup_dir" ]]; then
+        printf 'Invalid backup %s\n' "$name" >&2
+        return 1
+    fi
+    if [[ ! -d "$backup_dir/data" || -L "$backup_dir/data" ]]; then
+        printf 'Invalid backup data in %s\n' "$name" >&2
+        return 1
+    fi
+    if [[ ! -f "$backup_dir/manifest" || -L "$backup_dir/manifest" ]]; then
+        printf 'Invalid backup manifest in %s\n' "$name" >&2
+        return 1
+    fi
+    mapfile -t manifest_lines < "$backup_dir/manifest"
+    if [[ "${#manifest_lines[@]}" -ne 1 ]]; then
+        printf 'Invalid backup manifest in %s\n' "$name" >&2
+        return 1
+    fi
+    manifest="${manifest_lines[0]}"
+    if [[ ! "$manifest" =~ ^[0-9a-f]{40}$ \
+        || ! -d "$MARCEDIT_NEXT_ROOT/releases/$manifest" \
+        || -L "$MARCEDIT_NEXT_ROOT/releases/$manifest" ]]; then
+        printf 'Invalid backup release in %s\n' "$name" >&2
+        return 1
+    fi
+}
+
+restore_data() {
+    local name="${1:-}"
+    local backup_dir
+    local data_dir="$MARCEDIT_NEXT_ROOT/data"
+    local old_data_dir
+    local backup_time
+
+    if ! check_backup "$name"; then
+        return 1
+    fi
+    backup_dir="$MARCEDIT_NEXT_ROOT/backups/$name"
+    backup_time="$(date -u +%Y%m%dT%H%M%SZ 2>/dev/null)" || {
+        printf 'Unable to get restore time\n' >&2
+        return 1
+    }
+    old_data_dir="$MARCEDIT_NEXT_ROOT/data.before-$backup_time"
+    if [[ -e "$old_data_dir" || -L "$old_data_dir" ]]; then
+        printf 'Previous data path already exists: %s\n' "$old_data_dir" >&2
+        return 1
+    fi
+    if ! mv -T -- "$data_dir" "$old_data_dir" 2>/dev/null; then
+        printf 'Unable to move current data; it remains at %s\n' "$data_dir" >&2
+        return 1
+    fi
+    if ! cp -a -- "$backup_dir/data" "$MARCEDIT_NEXT_ROOT/" 2>/dev/null; then
+        rm -rf -- "$data_dir" 2>/dev/null || true
+        printf 'Unable to restore data; old data is at %s and backup is at %s\n' \
+            "$old_data_dir" "$backup_dir" >&2
+        return 1
+    fi
+}
