@@ -1,13 +1,13 @@
 Title: Drop a focus check that an event in the tab made stale
 
-Status: Todo
+Status: Ready
 Size: S
 Tier: major — auth: decides whose page is uncovered
 Milestone: M2 — R1
-Base: (set when Ready)
+Base: the local `main` commit that marks this ticket Ready
 Branch: codex/TASK-278
 Contract: docs/superpowers/specs/2026-11-24-r1-sign-in-second-service.md (local-only), "Session expiry (client)": "Answers that belong to an earlier identity are dropped."
-After: TASK-272 (owner, 2026-12-02: follow-up from the TASK-277 code review, astra-1; plan check 2026-12-02 folded in)
+After: TASK-272 (owner, 2026-12-02: follow-up from the TASK-277 code review, astra-1; plan check 2026-12-02 folded in; owner approved 2026-12-03)
 
 Why:
 - On a shared computer, Alice's covered tab regains focus and asks `/me`.
@@ -54,7 +54,11 @@ Acceptance tests:
   the screen stays; the next focus's answer decides. Why: a stale answer
   never opens the app under the wrong identity.
 - A focus check answered with no stale-making event still uncovers the page
-  (existing focus tests pass unchanged).
+  (the existing focus tests pass).
+- Change to an existing test: the expiry test in `AccessGate.test.tsx`
+  ("keeps the draft through expiry…") fires focus twice and expects one
+  `/me`, which is the guard this ticket removes. It now expects two checks
+  (answer both); everything else it asserts stays. Say so in the handoff.
 
 Verification:
 - Worker (sandbox): `cd frontend && npm run typecheck && npm test`.
