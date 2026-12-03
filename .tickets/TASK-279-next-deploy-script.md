@@ -1,6 +1,6 @@
 Title: Host checks and release install for the second service
 
-Status: Ready
+Status: In-Review
 Size: S
 Tier: major — deploy: guards that keep the scripts away from production
 Milestone: M2 — R1
