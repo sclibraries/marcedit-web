@@ -25,6 +25,11 @@ type AccessContextValue = {
 
 const AccessContext = createContext<AccessContextValue | null>(null);
 
+function bumpFocusCheckVersion(version: { current: number }): number {
+  version.current += 1;
+  return version.current;
+}
+
 export function useAccess(): AccessContextValue {
   const context = useContext(AccessContext);
   if (!context) {
@@ -86,36 +91,37 @@ export default function AccessGate({ children }: { children: ReactNode }) {
   }, [checkInitialAccess]);
 
   useEffect(() => {
-    if (access.kind !== 'covered' && access.kind !== 'sign-in-needed') {
-      return undefined;
-    }
-
     async function checkOnFocus() {
-      const versionAtStart = focusCheckVersion.current;
+      const current = accessRef.current;
+      if (current.kind !== 'covered' && current.kind !== 'sign-in-needed') {
+        return;
+      }
+
+      const versionAtStart = bumpFocusCheckVersion(focusCheckVersion);
       const result = await apiGet<SmithMetadataStudioAPIIdentity>('me');
       if (versionAtStart !== focusCheckVersion.current) {
         return;
       }
 
-      const current = accessRef.current;
-      let next = current;
-      if (current.kind === 'covered') {
-        next = accessStateAfterFocus(current, result);
-      } else if (current.kind === 'sign-in-needed') {
+      const latest = accessRef.current;
+      let next = latest;
+      if (latest.kind === 'covered') {
+        next = accessStateAfterFocus(latest, result);
+      } else if (latest.kind === 'sign-in-needed') {
         next = accessStateFromMe(result);
       }
-      if (next !== current) {
+      if (next !== latest) {
         replaceAccess(next);
       }
     }
 
     function invalidateOnBlur() {
-      focusCheckVersion.current += 1;
+      bumpFocusCheckVersion(focusCheckVersion);
     }
 
     function invalidateWhenHidden() {
       if (document.hidden) {
-        focusCheckVersion.current += 1;
+        bumpFocusCheckVersion(focusCheckVersion);
       }
     }
 
@@ -127,7 +133,7 @@ export default function AccessGate({ children }: { children: ReactNode }) {
       window.removeEventListener('blur', invalidateOnBlur);
       document.removeEventListener('visibilitychange', invalidateWhenHidden);
     };
-  }, [access.kind]);
+  }, []);
 
   useEffect(() => {
     if (access.kind === 'covered') {
@@ -141,7 +147,7 @@ export default function AccessGate({ children }: { children: ReactNode }) {
     }
     const result = await request();
     if (result.kind === 'session-ended') {
-      focusCheckVersion.current += 1;
+      bumpFocusCheckVersion(focusCheckVersion);
     }
     if (pageEnded.current) {
       return null;

@@ -202,10 +202,9 @@ it('keeps the draft through expiry, returns a late save after uncovering, and wa
   fireEvent.focus(window);
   fireEvent.focus(window);
   await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(5));
-  await act(async () => {
-    resolveFirstFocusCheck(approved('admin'));
-    resolveSecondFocusCheck(approved('admin'));
-  });
+  await act(async () => { resolveFirstFocusCheck(approved('admin')); });
+  expect(screen.getByRole('dialog')).toBeTruthy();
+  await act(async () => { resolveSecondFocusCheck(approved('admin')); });
 
   expect(await screen.findByText('Role: admin')).toBeTruthy();
   expect(screen.getByText('Saved 1')).toBeTruthy();
@@ -219,6 +218,37 @@ it('keeps the draft through expiry, returns a late save after uncovering, and wa
   ).toBe(2));
   expect(await screen.findByText('Saved 2')).toBeTruthy();
   expect(fetchMock).toHaveBeenCalledTimes(6);
+});
+
+it('starts a focus check when an ordinary call covers the page before effects re-run', async () => {
+  const fetchMock = vi.fn<typeof fetch>();
+  vi.stubGlobal('fetch', fetchMock);
+  let resolveExpiration!: (response: Response) => void;
+  const expiration = new Promise<Response>((resolve) => { resolveExpiration = resolve; });
+  let resolveFocusCheck!: (response: Response) => void;
+  const focusCheck = new Promise<Response>((resolve) => { resolveFocusCheck = resolve; });
+
+  fetchMock.mockResolvedValueOnce(approved());
+  fetchMock.mockReturnValueOnce(expiration);
+  fetchMock.mockReturnValueOnce(focusCheck);
+  renderProtected();
+
+  await screen.findByLabelText('Draft');
+  fireEvent.click(screen.getByRole('button', { name: 'Expire' }));
+  await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+
+  await act(async () => {
+    resolveExpiration(opaqueRedirect());
+    await Promise.resolve();
+    await Promise.resolve();
+    fireEvent.focus(window);
+  });
+  await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+  expect(screen.getByRole('dialog')).toBeTruthy();
+
+  await act(async () => { resolveFocusCheck(approved()); });
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(screen.getByRole('textbox', { name: 'Draft' })).toBeTruthy();
 });
 
 it.each([
@@ -346,7 +376,8 @@ it('starts a new focus check after blur while an earlier check is pending', asyn
   await act(async () => { resolveFirstCheck(approved()); });
   expect(screen.getByRole('dialog')).toBeTruthy();
   await act(async () => { resolveSecondCheck(approved()); });
-  expect(await screen.findByText(`Signed in as ${email}`)).toBeTruthy();
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(screen.getByRole('textbox', { name: 'Draft' })).toBeTruthy();
 });
 
 it('drops a stale focus answer on the sign-in-needed screen until a current check succeeds', async () => {
