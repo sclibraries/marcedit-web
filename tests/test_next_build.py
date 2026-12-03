@@ -20,8 +20,6 @@ def _repo_root() -> Path:
     root = Path(__file__).resolve().parents[1]
     if not (root / ".git").exists():
         pytest.skip("tests/test_next_build.py requires a Git checkout")
-    if not (root / SCRIPT).is_file():
-        pytest.skip("scripts/next/build-release.sh is not in this build context")
     return root
 
 
@@ -60,6 +58,7 @@ def test_clean_clone_builds_checked_release_archive(tmp_path: Path) -> None:
     with tarfile.open(archive_path, "r:gz") as archive:
         members = {member.name.rstrip("/") for member in archive.getmembers()}
         required = {
+            f"{release_name}/marcedit_web/__init__.py",
             f"{release_name}/marcedit_web/api/__init__.py",
             f"{release_name}/requirements-api.txt",
             f"{release_name}/scripts/next/build-release.sh",
@@ -78,6 +77,10 @@ def test_clean_clone_builds_checked_release_archive(tmp_path: Path) -> None:
             "frontend",
             "frontend/dist",
             "marcedit_web",
+            "marcedit_web/__init__.py",
+            "marcedit_web/api",
+            "marcedit_web/lib",
+            "marcedit_web/schemas",
             "requirements-api.txt",
             "scripts",
             "scripts/next",
@@ -86,13 +89,21 @@ def test_clean_clone_builds_checked_release_archive(tmp_path: Path) -> None:
             relative = name[len(release_name) :].lstrip("/")
             assert (
                 relative in allowed_paths
-                or relative.startswith(("frontend/dist/", "marcedit_web/", "scripts/next/"))
+                or relative.startswith(
+                    (
+                        "frontend/dist/",
+                        "marcedit_web/api/",
+                        "marcedit_web/lib/",
+                        "marcedit_web/schemas/",
+                        "scripts/next/",
+                    )
+                )
             )
             parts = Path(name).parts
             assert not any(part.startswith(".env") for part in parts)
             assert not forbidden_names.intersection(parts)
             assert not any(part.endswith((".pem", ".key")) for part in parts)
-            assert f"{release_name}/frontend/src" not in name
+        assert f"{release_name}/marcedit_web/App.py" not in members
 
         index_html = archive.extractfile(f"{release_name}/frontend/dist/index.html")
         assert index_html is not None
@@ -117,6 +128,10 @@ def test_dirty_clone_refuses_before_running_docker(
 
     changed_path = clone / dirty_file
     if untracked:
+        subprocess.run(
+            ["git", "-C", str(clone), "config", "status.showUntrackedFiles", "no"],
+            check=True,
+        )
         changed_path.write_text("unreviewed input\n")
     else:
         changed_path.write_text(changed_path.read_text() + "\n# local change\n")
