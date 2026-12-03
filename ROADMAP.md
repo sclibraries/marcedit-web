@@ -71,8 +71,10 @@ are the source of truth.
 | --- | --- | --- | --- |
 | [TASK-103-canned-cataloger-record-actions](.tickets/TASK-103-canned-cataloger-record-actions.md) | TASK-103 — Canned cataloger record actions | Todo |  |
 | [TASK-134-diff-uploader-widget-memory](.tickets/TASK-134-diff-uploader-widget-memory.md) | Release Diff page uploader widget memory after ingest | Todo |  |
-| [TASK-273-next-release-scripts](.tickets/TASK-273-next-release-scripts.md) | Release build, deploy and rollback scripts | Todo | M |
+| [TASK-273-next-release-scripts](.tickets/TASK-273-next-release-scripts.md) | Release build script for the second service | Todo | S |
 | [TASK-274-next-units-apache](.tickets/TASK-274-next-units-apache.md) | Units, Apache and watchdog for the second service | Todo | M |
+| [TASK-279-next-deploy-script](.tickets/TASK-279-next-deploy-script.md) | Deploy script for the second service | Todo | M |
+| [TASK-280-next-restore-rollback](.tickets/TASK-280-next-restore-rollback.md) | Restore and manual rollback for the second service | Todo | M |
 
 ### M3 — Code health
 

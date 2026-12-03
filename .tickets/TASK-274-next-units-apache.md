@@ -7,6 +7,7 @@ Milestone: M2 — R1
 Base: the local `main` commit that adds this ticket
 Branch: codex/TASK-274
 Contract: docs/superpowers/specs/2026-11-24-r1-sign-in-second-service.md (local-only)
+After: TASK-280. The scripts call exactly `sudo -n /bin/systemctl stop|start marcedit-next.service` and probe `http://127.0.0.1:8503/marcedit-next/api/v1/health`; the unit runs the venv as `.venv/bin/python -m …` only; the owner runs `scripts/next/deploy.sh` and `rollback.sh` from the folder the archive was copied to, outside `releases/` (TASK-279/280).
 
 Why:
 - ITS needs exact files to install, and the service must not be able to reach

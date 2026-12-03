@@ -1,60 +1,63 @@
-Title: Release build, deploy and rollback scripts
+Title: Release build script for the second service
 
 Status: Todo
-Size: M
-Tier: major — deploy
+Size: S
+Tier: major — deploy: makes the archive the host installs
 Milestone: M2 — R1
-Base: the local `main` commit that adds this ticket
+Base: the local `main` commit that marks this ticket Ready
 Branch: codex/TASK-273
-Contract: docs/superpowers/specs/2026-11-24-r1-sign-in-second-service.md (local-only)
+Contract: docs/superpowers/specs/2026-11-24-r1-sign-in-second-service.md (local-only), "Deploying" (Build)
+After: TASK-270. Split 2026-12-03 after its plan check into this (build), TASK-279 (deploy) and TASK-280 (restore and rollback).
 
 Why:
-- Catalogers test the new app on libtools2 beside production, which must not be
-  touched, and a bad release must undo itself.
+- The host gets one checked archive with exactly what the app needs, built from
+  committed code, so what catalogers test is what was reviewed.
 
 Scope:
-- `scripts/next/build-release.sh` (owner's machine), `scripts/next/deploy.sh`
-  and `scripts/next/rollback.sh` (host), per the contract's "Deploying".
+- `scripts/next/build-release.sh`, run on the owner's Mac from the repo root:
+  refuses a dirty tree (tracked or untracked files outside `.gitignore`);
+  builds the frontend in `node:24-slim` from `git archive HEAD`; writes
+  `dist-release/marcedit-next-<sha>.tar.gz` and
+  `dist-release/marcedit-next-<sha>.tar.gz.sha256` (`sha256sum` format).
+- The archive's top folder is `marcedit-next-<sha>/` and holds, from
+  `git archive HEAD`: `marcedit_web/` (package, `api/`, `lib/`, `schemas/`),
+  `requirements-api.txt`, `scripts/next/`; plus `frontend/dist/` from the
+  build. Nothing else.
+- `dist-release/` in `.gitignore`.
 
 Out of scope:
-- Units, Apache, watchdog (TASK-274); `scripts/deploy.sh`, `marcedit_web/ops/`.
+- Deploy, restore and rollback (TASK-279, TASK-280); units and Apache
+  (TASK-274); `scripts/deploy.sh`.
 
 Likely files:
-- `scripts/next/*`, `tests/test_next_deploy.py`
+- `scripts/next/build-release.sh` (new folder `scripts/next/`: release scripts
+  for the second service), `tests/test_next_build.py`, `.gitignore`
 
-Acceptance tests (scripts run for real in a temporary folder with stand-in
-`systemctl`, `curl` and `pip`):
-- A failed health check puts back the previous release and the exact earlier
-  `data/`, starts it and exits non-zero. The data is a real SQLite database
-  with changes still in its `-wal`: after the restore the rows are the old
-  ones, and no file created after the backup remains.
-- A first deploy that fails leaves the service stopped, with a clear message.
-- Stops before changing anything: wrong checksum; running as root or
-  `marcedit`; a root folder that is, is inside, or contains `/var/www/html`
-  (symlinks followed); the same release again; another deploy or rollback
-  running.
-- A failed dependency install leaves the running release, its venv and
-  `current` as they were.
-- A backup that fails (no space) stops the deploy and starts the old release.
-- `rollback.sh` refuses, before stopping the service, a backup that is missing,
-  incomplete, or names a release that isn't there.
-- A restore that fails leaves the service stopped and the backup in place.
-- Restored files keep their owner-only permissions.
-- The build refuses a dirty tree; the archive has no `.env`, `.streamlit/`,
-  keys, `data/` records, tickets or `node_modules`.
+Acceptance tests (`tests/test_next_build.py`, runs the real script with real
+Git and Docker in a temporary `git clone` of the committed HEAD; skipped with
+a reason when `docker` isn't on PATH, so the containers in the full suite skip
+it and the host gate runs it):
+- A clean clone builds; the `.sha256` file matches the archive; the archive
+  holds `marcedit_web/api/__init__.py`, `marcedit_web/schemas/api/`,
+  `requirements-api.txt`, `scripts/next/build-release.sh` and
+  `frontend/dist/index.html` with the assets it references, and no `.env*`,
+  `.streamlit/`, `*.pem`, `*.key`, `data/`, `.tickets/`, `tests/`,
+  `node_modules/` or `frontend/src/`. Why: the host gets what runs and
+  nothing private.
+- A changed tracked file, and an untracked file, each refuse before any
+  container runs, with a message naming the problem. Why: the archive is
+  always a reviewed commit.
 
 Verification:
-- `bash -n` on each script; host: `python3 -m pytest -ra tests/test_next_deploy.py`
-- From the worktree, committed files only:
-  `git archive HEAD | docker build -q -t marcedit-web:r1 -`, then
-  `docker run --rm -v "$PWD/tests:/app/tests:ro" -v "$PWD/scripts:/app/scripts:ro" -v "$PWD/data:/app/data:ro" -v "$PWD/docker-compose.yml:/app/docker-compose.yml:ro" marcedit-web:r1 pytest -ra tests/`
-- Without Streamlit installed:
-  `git archive HEAD | docker run --rm -i python:3.9-slim sh -c 'set -e; mkdir /w; tar -x -C /w; cd /w; pip install -q -r requirements-api.txt "pytest>=8,<9"; ! python -c "import streamlit" 2>/dev/null; python -m pytest -q tests/api'`
+- Worker (sandbox): `bash -n scripts/next/build-release.sh` (Docker isn't
+  available to you; mark the build tests "not shown").
+- Runner (`host_gates`): the full suite in `marcedit-web:r1`, the API tests in
+  `python:3.9-slim`, the host deploy-file tests with
+  `tests/test_next_build.py` added (Mac, real Docker), the frontend in
+  `node:24-slim`.
 
 Plan:
-1. Build script and archive contents test.
-2. Deploy: lock, checks, unpack, backup, switch, health.
-3. Restore, shared by deploy and rollback.
+- (S)
 
 Handoff:
 -
