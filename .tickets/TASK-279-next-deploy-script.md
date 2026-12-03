@@ -1,10 +1,10 @@
 Title: Host checks and release install for the second service
 
-Status: In-Review
+Status: Completed
 Size: S
 Tier: major — deploy: guards that keep the scripts away from production
 Milestone: M2 — R1
-Base: the local `main` commit that marks this ticket Ready
+Base: d0d1c75
 Branch: codex/TASK-279
 Contract: docs/superpowers/specs/2026-11-24-r1-sign-in-second-service.md (local-only), "Service", "Deploying"
 Decisions: marcedit-web-coordination/docs/decisions/2026-12-03-task-273-package-source-and-same-sha.md (PyPI on the host; an installed SHA refuses, also after a rollback)
@@ -79,7 +79,7 @@ Plan:
 - (S)
 
 Handoff:
--
+- Head 8018fb8 (build 59394ac + review fix round 1). Gates: full suite 2887 passed / 38 skipped (deploy tests in r1), API 94, deploy files 48, frontend 55. Private handoff: marcedit-web-coordination/handoffs/TASK-279.md, -fr1.md.
 
 Review:
--
+- Orchestrator, 2026-12-03: code read. Code review (Astra) BLOCKING: 10 of 21 fixed in fr1 (stale staging cleared under the lock, app files required, `current` must be `releases/<sha>`, lowercase SHA only, sidecar beside the argument compared byte for byte, test decoy and deadline, skip only off Linux, one overlap loop and one cleanup); 11 declined as needing an attacker on the host or NOTE (runs/TASK-279/findings.md). Neon unavailable (quota); fr1 not re-reviewed; owner accepted. Merged 7c64698.
