@@ -84,3 +84,6 @@ data/uploads/
 
 # Frontend dependencies
 frontend/node_modules/
+
+# Built release archives
+dist-release/
