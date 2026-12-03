@@ -30,7 +30,7 @@ git archive HEAD frontend marcedit_web/schemas/api |
 git archive --prefix="$RELEASE_NAME/" HEAD marcedit_web requirements-api.txt scripts/next |
     tar -x -C "$TEMP_DIR"
 tar -xf "$TEMP_DIR/frontend-dist.tar" -C "$TEMP_DIR/$RELEASE_NAME"
-tar -czf "$TEMP_DIR/$RELEASE_NAME.tar.gz" -C "$TEMP_DIR" "$RELEASE_NAME"
+tar -czf "$TEMP_DIR/$RELEASE_NAME.tar.gz" --no-mac-metadata -C "$TEMP_DIR" "$RELEASE_NAME"
 
 mkdir -p "$OUTPUT_DIR"
 mv "$TEMP_DIR/$RELEASE_NAME.tar.gz" "$OUTPUT_DIR/$RELEASE_NAME.tar.gz"
