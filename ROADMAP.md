@@ -71,7 +71,7 @@ are the source of truth.
 | --- | --- | --- | --- |
 | [TASK-103-canned-cataloger-record-actions](.tickets/TASK-103-canned-cataloger-record-actions.md) | TASK-103 — Canned cataloger record actions | Todo |  |
 | [TASK-134-diff-uploader-widget-memory](.tickets/TASK-134-diff-uploader-widget-memory.md) | Release Diff page uploader widget memory after ingest | Todo |  |
-| [TASK-274-next-units-apache](.tickets/TASK-274-next-units-apache.md) | Service unit, sudoers and watchdog for the second service | Todo | S |
+| [TASK-274-next-units-apache](.tickets/TASK-274-next-units-apache.md) | Service unit, sudoers and watchdog for the second service | Ready | S |
 | [TASK-283-next-apache](.tickets/TASK-283-next-apache.md) | Apache snippet for the second service, checked on a real Apache | Todo | M |
 | [TASK-284-next-its-guide](.tickets/TASK-284-next-its-guide.md) | ITS install, deploy and removal guide for the second service | Todo | S |
 

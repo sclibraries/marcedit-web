@@ -1,6 +1,6 @@
 Title: Service unit, sudoers and watchdog for the second service
 
-Status: Todo
+Status: Ready
 Size: S
 Tier: major — deploy
 Milestone: M2 — R1
