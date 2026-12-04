@@ -1,6 +1,6 @@
 Title: Deploy switch and automatic recovery for the second service
 
-Status: Todo
+Status: Ready
 Size: M
 Tier: major — deploy: switches the running release
 Milestone: M2 — R1
@@ -29,7 +29,8 @@ TASK-280's backup and restore):
     the message says another deploy needs a new SHA.
   - backup or switch fails: `current` still A, start A, exit non-zero.
   - start or health fails: stop; switch `current` back to A;
-    `restore_data` the backup just taken; start A; `check_health`; exit
+    `restore_data` the backup just taken (the name `backup_data`
+    prints on stdout; TASK-280, in `scripts/next/backup.sh`); start A; `check_health`; exit
     non-zero. If anything in this recovery fails (including A failing
     health), stop and leave it stopped, naming the backup and the moved-aside
     data.
