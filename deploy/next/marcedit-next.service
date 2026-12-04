@@ -1,6 +1,7 @@
 [Unit]
 Description=marcedit-next API service
 After=network.target
+AssertPathIsSymbolicLink=!/opt/marcedit-next/data
 
 [Service]
 Type=simple

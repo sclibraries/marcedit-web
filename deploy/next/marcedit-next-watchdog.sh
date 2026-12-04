@@ -4,7 +4,7 @@ HEALTH_URL='http://127.0.0.1:8503/marcedit-next/api/v1/health'
 attempt=1
 
 while [ "$attempt" -le 3 ]; do
-    http_code=$(curl -q -sS -o /dev/null -m 10 -w '%{http_code}' "$HEALTH_URL")
+    http_code=$(curl -q -sS -o /dev/null -m 10 --noproxy '*' -w '%{http_code}' "$HEALTH_URL")
     curl_status=$?
 
     if [ "$curl_status" -eq 0 ] && [ "$http_code" = 200 ]; then

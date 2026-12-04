@@ -15,14 +15,18 @@ def _deploy_file(path: str) -> str:
     return Path(path).read_text()
 
 
-def _unit_values(unit: str, name: str) -> list[str]:
-    return [
-        line.partition("=")[2].strip()
-        for line in unit.splitlines()
-        if line.strip()
-        and not line.lstrip().startswith("#")
-        and line.partition("=")[0].strip() == name
-    ]
+def _unit_values(unit: str, section: str, name: str) -> list[str]:
+    values = []
+    current_section = None
+    for line in unit.splitlines():
+        line = line.strip()
+        if line.startswith("[") and line.endswith("]"):
+            current_section = line[1:-1]
+        elif current_section == section and line and not line.startswith("#"):
+            key, separator, value = line.partition("=")
+            if separator and key.strip() == name:
+                values.append(value.strip())
+    return values
 
 
 def _env_values(example: str) -> dict[str, str]:
@@ -41,22 +45,25 @@ def test_next_service_unit_and_environment_are_isolated():
     example = _deploy_file("deploy/next/marcedit-next.env.example")
     env = _env_values(example)
 
-    assert _unit_values(unit, "User") == ["marcedit-next"]
-    assert _unit_values(unit, "Group") == ["marcedit-next"]
-    assert _unit_values(unit, "WorkingDirectory") == ["/opt/marcedit-next/current"]
-    assert _unit_values(unit, "EnvironmentFile") == ["/etc/marcedit-next.env"]
-    assert _unit_values(unit, "ExecStart") == [
+    assert _unit_values(unit, "Service", "User") == ["marcedit-next"]
+    assert _unit_values(unit, "Service", "Group") == ["marcedit-next"]
+    assert _unit_values(unit, "Service", "WorkingDirectory") == ["/opt/marcedit-next/current"]
+    assert _unit_values(unit, "Service", "EnvironmentFile") == ["/etc/marcedit-next.env"]
+    assert _unit_values(unit, "Service", "ExecStart") == [
         "/opt/marcedit-next/current/.venv/bin/python -m marcedit_web.api"
     ]
-    assert _unit_values(unit, "ReadWritePaths") == [env["MARCEDIT_WEB_DATA_ROOT"]]
-    assert _unit_values(unit, "InaccessiblePaths") == ["-/var/www/html/marcedit-web"]
-    assert _unit_values(unit, "NoNewPrivileges") == ["true"]
-    assert _unit_values(unit, "ProtectSystem") == ["strict"]
-    assert _unit_values(unit, "ProtectHome") == ["true"]
-    assert _unit_values(unit, "PrivateTmp") == ["true"]
-    assert _unit_values(unit, "Restart") == ["on-failure"]
-    assert _unit_values(unit, "RestartSec") == ["5"]
-    assert _unit_values(unit, "WantedBy") == ["multi-user.target"]
+    assert _unit_values(unit, "Service", "ReadWritePaths") == [env["MARCEDIT_WEB_DATA_ROOT"]]
+    assert _unit_values(unit, "Service", "InaccessiblePaths") == ["-/var/www/html/marcedit-web"]
+    assert _unit_values(unit, "Unit", "AssertPathIsSymbolicLink") == [
+        "!/opt/marcedit-next/data"
+    ]
+    assert _unit_values(unit, "Service", "NoNewPrivileges") == ["true"]
+    assert _unit_values(unit, "Service", "ProtectSystem") == ["strict"]
+    assert _unit_values(unit, "Service", "ProtectHome") == ["true"]
+    assert _unit_values(unit, "Service", "PrivateTmp") == ["true"]
+    assert _unit_values(unit, "Service", "Restart") == ["on-failure"]
+    assert _unit_values(unit, "Service", "RestartSec") == ["5"]
+    assert _unit_values(unit, "Install", "WantedBy") == ["multi-user.target"]
 
     assert env["MARCEDIT_WEB_DATA_ROOT"] == "/opt/marcedit-next/data"
     assert env["MARCEDIT_WEB_PUBLIC_URL"] == "https://libtools2.smith.edu/marcedit-next/"
@@ -65,7 +72,7 @@ def test_next_service_unit_and_environment_are_isolated():
     assert "openssl rand -hex 32" in example
     assert env["MARCEDIT_WEB_ADMIN_EMAILS"] == "REPLACE_WITH_ADMIN_EMAIL@example.edu"
     assert not any("HOST" in name or name.endswith("PORT") for name in env)
-    assert not _unit_values(unit, "Environment")
+    assert not _unit_values(unit, "Service", "Environment")
 
 
 def test_next_sudoers_has_only_the_required_rules():
@@ -74,7 +81,7 @@ def test_next_sudoers_has_only_the_required_rules():
     active = [
         line.strip()
         for line in sudoers.splitlines()
-        if line.strip() and not line.lstrip().startswith("#")
+        if line.strip() and not line.startswith("# ")
     ]
 
     assert active == [
@@ -107,6 +114,13 @@ def test_next_sudoers_has_only_the_required_rules():
             ["systemctl try-restart marcedit-next.service"],
             "000",
         ),
+        (
+            "503 0\n503 0\n200 28\n",
+            3,
+            2,
+            ["systemctl try-restart marcedit-next.service"],
+            "200",
+        ),
         ("503 0\n200 0\n", 2, 1, [], None),
     ],
 )
@@ -121,18 +135,6 @@ def test_next_watchdog_retries_and_only_restarts_after_three_failures(
     """A healthy response stops retries; repeated failures try-restart once."""
     script = "deploy/next/marcedit-next-watchdog.sh"
     _deploy_file(script)
-    service = _deploy_file("deploy/next/marcedit-next-watchdog.service")
-    timer = _deploy_file("deploy/next/marcedit-next-watchdog.timer")
-
-    assert _unit_values(service, "Type") == ["oneshot"]
-    assert _unit_values(service, "User") == ["root"]
-    assert _unit_values(service, "ExecStart") == [
-        "/usr/local/libexec/marcedit-next-watchdog"
-    ]
-    assert _unit_values(timer, "OnBootSec") == ["2min"]
-    assert _unit_values(timer, "OnUnitActiveSec") == ["2min"]
-    assert _unit_values(timer, "WantedBy") == ["timers.target"]
-
     stub_dir = tmp_path / "bin"
     stub_dir.mkdir()
     call_log = tmp_path / "calls.log"
@@ -140,6 +142,8 @@ def test_next_watchdog_retries_and_only_restarts_after_three_failures(
     curl_answers = tmp_path / "curl-answers"
     curl_answers.write_text(answers)
     curl_count = tmp_path / "curl-count"
+    curl_args_dir = tmp_path / "curl-args"
+    curl_args_dir.mkdir()
     curl_stub = stub_dir / "curl"
     curl_stub.write_text(
         "#!/bin/sh\n"
@@ -147,7 +151,10 @@ def test_next_watchdog_retries_and_only_restarts_after_three_failures(
         "if [ -f \"$CURL_COUNT\" ]; then call=$(cat \"$CURL_COUNT\"); fi\n"
         "call=$((call + 1))\n"
         "printf '%s\\n' \"$call\" > \"$CURL_COUNT\"\n"
-        "printf 'curl %s\\n' \"$*\" >> \"$CALL_LOG\"\n"
+        "printf 'curl\\n' >> \"$CALL_LOG\"\n"
+        "args_file=\"$CURL_ARGS_DIR/$call\"\n"
+        ": > \"$args_file\"\n"
+        "for arg do printf '%s\\n' \"$arg\" >> \"$args_file\"; done\n"
         "answer=$(sed -n \"${call}p\" \"$CURL_ANSWERS\")\n"
         "code=${answer%% *}\n"
         "status=${answer##* }\n"
@@ -168,14 +175,15 @@ def test_next_watchdog_retries_and_only_restarts_after_three_failures(
         "CALL_LOG": str(call_log),
         "CURL_ANSWERS": str(curl_answers),
         "CURL_COUNT": str(curl_count),
+        "CURL_ARGS_DIR": str(curl_args_dir),
     }
     result = subprocess.run(
-        ["sh", script], env=env, text=True, capture_output=True, check=False
+        [script], env=env, text=True, capture_output=True, check=False
     )
     assert result.returncode == 0
 
     calls = call_log.read_text().splitlines()
-    curl_calls = [line for line in calls if line.startswith("curl ")]
+    curl_calls = [line for line in calls if line == "curl"]
     sleep_calls = [line for line in calls if line.startswith("sleep ")]
     systemctl_calls = [line for line in calls if line.startswith("systemctl ")]
     expected_call_order = []
@@ -186,14 +194,38 @@ def test_next_watchdog_retries_and_only_restarts_after_three_failures(
     expected_call_order.extend(["systemctl"] * len(expected_systemctl))
     assert [call.split(maxsplit=1)[0] for call in calls] == expected_call_order
     assert len(curl_calls) == expected_probes
-    assert all("-m 10" in f" {call} " for call in curl_calls)
-    assert all(
-        "http://127.0.0.1:8503/marcedit-next/api/v1/health" in call
-        for call in curl_calls
-    )
+    expected_curl_args = [
+        "-q",
+        "-sS",
+        "-o",
+        "/dev/null",
+        "-m",
+        "10",
+        "--noproxy",
+        "*",
+        "-w",
+        "%{http_code}",
+        "http://127.0.0.1:8503/marcedit-next/api/v1/health",
+    ]
+    for probe in range(1, expected_probes + 1):
+        assert (curl_args_dir / str(probe)).read_text().splitlines() == expected_curl_args
     assert sleep_calls == ["sleep 10"] * expected_sleeps
     assert systemctl_calls == expected_systemctl
     if expected_last_code is None:
         assert "last HTTP code" not in result.stderr
     else:
         assert f"last HTTP code: {expected_last_code}" in result.stderr
+
+
+def test_next_watchdog_service_and_timer_use_the_installed_path():
+    service = _deploy_file("deploy/next/marcedit-next-watchdog.service")
+    timer = _deploy_file("deploy/next/marcedit-next-watchdog.timer")
+
+    assert _unit_values(service, "Service", "Type") == ["oneshot"]
+    assert _unit_values(service, "Service", "User") == ["root"]
+    assert _unit_values(service, "Service", "ExecStart") == [
+        "/usr/local/libexec/marcedit-next-watchdog"
+    ]
+    assert _unit_values(timer, "Timer", "OnBootSec") == ["2min"]
+    assert _unit_values(timer, "Timer", "OnUnitActiveSec") == ["2min"]
+    assert _unit_values(timer, "Install", "WantedBy") == ["timers.target"]
