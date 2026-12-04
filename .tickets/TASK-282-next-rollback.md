@@ -1,6 +1,6 @@
 Title: Manual rollback for the second service
 
-Status: Ready
+Status: In-Progress
 Size: S
 Tier: major — deploy: replaces the running release and its data by hand
 Milestone: M2 — R1
