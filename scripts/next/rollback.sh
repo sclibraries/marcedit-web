@@ -4,45 +4,61 @@ set -euo pipefail
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 . "$SCRIPT_DIR/common.sh"
 
+rollback_location_detail() {
+    local backup_path="$1"
+    local moved_data="${2:-}"
+    local current_target
+    local data_detail
+
+    current_target="$(readlink -- "$MARCEDIT_NEXT_ROOT/current" 2>/dev/null || printf 'unavailable')"
+    if [[ -e "$MARCEDIT_NEXT_ROOT/data" ]]; then
+        data_detail="data path exists at $MARCEDIT_NEXT_ROOT/data"
+    else
+        data_detail="data path is absent"
+    fi
+
+    printf 'current points to %s; %s; backup is at %s' \
+        "$current_target" "$data_detail" "$backup_path"
+    if [[ -n "$moved_data" ]]; then
+        printf '; moved-aside data is at %s' "$moved_data"
+    fi
+}
+
 rollback_release() {
     local backup_name="$1"
     local backup_path
     local release_sha
     local moved_data
-    local current_target
-    local moved_data_detail
 
     check_host
     take_lock
     check_backup "$backup_name"
     backup_path="$MARCEDIT_NEXT_ROOT/backups/$backup_name"
-    release_sha="$(< "$backup_path/manifest")"
+    if ! release_sha="$(< "$backup_path/manifest")"; then
+        printf 'Rollback failed reading backup manifest; %s\n' \
+            "$(rollback_location_detail "$backup_path")" >&2
+        return 1
+    fi
 
     if ! stop_service; then
-        report_recovery_failure "Rollback failed before restore; current is unchanged; data remains at $MARCEDIT_NEXT_ROOT/data; backup is at $backup_path"
+        report_recovery_failure "Rollback failed before restore; $(rollback_location_detail "$backup_path")"
         return 1
     fi
     if ! moved_data="$(restore_data "$backup_name")"; then
-        report_recovery_failure "Rollback failed while restoring; backup is at $backup_path"
+        report_recovery_failure "Rollback failed while restoring; $(rollback_location_detail "$backup_path")"
         return 1
-    fi
-    if [[ -n "$moved_data" ]]; then
-        moved_data_detail="moved-aside data is at $moved_data"
-    else
-        moved_data_detail="there was no existing data to move aside"
     fi
 
     if ! switch_current "$release_sha"; then
-        current_target="$(readlink -- "$MARCEDIT_NEXT_ROOT/current" 2>/dev/null || printf 'unavailable')"
-        report_recovery_failure "Rollback failed; current points to $current_target; restored data is at $MARCEDIT_NEXT_ROOT/data; backup is at $backup_path; $moved_data_detail"
+        report_recovery_failure "Rollback failed; $(rollback_location_detail "$backup_path" "$moved_data")"
         return 1
     fi
     if ! start_service; then
-        report_recovery_failure "Rollback failed to start release $release_sha; current is releases/$release_sha; data is at $MARCEDIT_NEXT_ROOT/data; backup is at $backup_path; $moved_data_detail"
+        report_recovery_failure "Rollback failed to start release $release_sha; $(rollback_location_detail "$backup_path" "$moved_data")"
         return 1
     fi
     if ! check_health; then
-        report_recovery_failure "Rollback health check failed for release $release_sha; current is releases/$release_sha; data is at $MARCEDIT_NEXT_ROOT/data; backup is at $backup_path; $moved_data_detail"
+        report_recovery_failure "Rollback health check failed for release $release_sha; $(rollback_location_detail "$backup_path" "$moved_data")"
         return 1
     fi
 

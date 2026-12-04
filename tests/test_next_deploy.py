@@ -93,6 +93,15 @@ def _environment(tmp_path: Path, root: Path, user: str = "marcedit-next") -> tup
             "fi\n"
             "action=$3\n"
             "if [ \"$action\" = \"stop\" ]; then\n"
+            "    if [ \"${SUDO_PAUSE_STOP:-}\" = \"1\" ]; then\n"
+            "        : > \"$SUDO_STOP_PAUSED\"\n"
+            "        attempt=0\n"
+            "        while [ ! -f \"$SUDO_STOP_RELEASE\" ]; do\n"
+            "            attempt=$((attempt + 1))\n"
+            "            if [ \"$attempt\" -ge 1000 ]; then exit 4; fi\n"
+            "            /bin/sleep 0.01\n"
+            "        done\n"
+            "    fi\n"
             "    if [ \"${SERVICE_FAIL_STOP:-}\" = \"1\" ]; then exit 1; fi\n"
             "elif [ \"$action\" = \"start\" ]; then\n"
             "    target=$(readlink -- \"$CURRENT_LINK\") || exit 3\n"
@@ -151,6 +160,9 @@ def _environment(tmp_path: Path, root: Path, user: str = "marcedit-next") -> tup
             "FAKE_EFFECTIVE_USER": user,
             "SUDO_CALLS": str(sudo_calls),
             "SUDO_REJECTED": str(sudo_rejected),
+            "SUDO_STOP_PAUSED": str(tmp_path / "sudo-stop-paused"),
+            "SUDO_STOP_RELEASE": str(tmp_path / "sudo-stop-release"),
+            "SUDO_PAUSE_STOP": "",
             "STARTED_RELEASES": str(started_releases),
             "START_MARKERS": str(start_markers),
             "CURRENT_LINK": str(root / "current"),
@@ -990,6 +1002,13 @@ def test_rollback_restores_named_release_and_data_and_blocks_same_sha_deploy(
     backup = backups[0]
     assert (backup / "manifest").read_text() == f"{PREVIOUS_SHA}\n"
 
+    later_backup = root / "backups" / "later-backup"
+    later_backup.mkdir()
+    shutil.copytree(root / "data", later_backup / "data")
+    (later_backup / "manifest").write_text(f"{RELEASE_SHA}\n")
+    assert (backup / "data" / "a-row").read_text() == "release A data\n"
+    assert (later_backup / "data" / "b-row").read_text() == "B row\n"
+
     rollback = _run_rollback(backup.name, env)
 
     assert rollback.returncode == 0, rollback.stdout + rollback.stderr
@@ -1026,7 +1045,7 @@ def test_rollback_restores_named_release_and_data_and_blocks_same_sha_deploy(
     assert not Path(env["CURL_BAD_CALLS"]).exists()
 
 
-@pytest.mark.parametrize("case", ["bad_backup", "wrong_user", "lock_held"])
+@pytest.mark.parametrize("case", ["bad_backup", "wrong_user"])
 def test_rollback_refusals_leave_the_tree_unchanged_and_never_use_sudo(
     tmp_path: Path, case: str
 ) -> None:
@@ -1047,37 +1066,55 @@ def test_rollback_refusals_leave_the_tree_unchanged_and_never_use_sudo(
     backup_name = "missing" if case == "bad_backup" else backup.name
     before = _snapshot(root)
 
-    if case == "lock_held":
-        lock_path = root / ".deploy.lock"
-        holder = subprocess.Popen(
-            ["flock", "--no-fork", str(lock_path), "sleep", "30"]
-        )
-        try:
-            lock_acquired = False
-            for _ in range(100):
-                if holder.poll() is not None:
-                    break
-                probe = subprocess.run(
-                    ["flock", "-n", str(lock_path), "true"],
-                    capture_output=True,
-                    timeout=2,
-                )
-                if probe.returncode != 0:
-                    lock_acquired = True
-                    break
-                time.sleep(0.01)
-            assert lock_acquired
-            result = _run_rollback(backup_name, env, timeout=5)
-        finally:
-            if holder.poll() is None:
-                holder.terminate()
-            holder.wait(timeout=5)
-    else:
-        result = _run_rollback(backup_name, env)
+    result = _run_rollback(backup_name, env)
 
     assert result.returncode != 0, result.stdout + result.stderr
     assert _snapshot(root) == before
     _assert_sudo_calls(env)
+
+
+def test_rollback_refuses_while_deploy_holds_lock_at_stop(tmp_path: Path) -> None:
+    """A rollback cannot pass the shared lock while deploy is paused in its stop command."""
+    root = tmp_path / "service"
+    _service_root(root)
+    _prepare_previous_release(root)
+    archive_path = _release_archive(tmp_path, release_sha=RELEASE_SHA)
+    env, _ = _environment(tmp_path, root)
+    env["SUDO_PAUSE_STOP"] = "1"
+    paused_path = Path(env["SUDO_STOP_PAUSED"])
+    release_path = Path(env["SUDO_STOP_RELEASE"])
+    deploy = subprocess.Popen(
+        ["bash", str(DEPLOY_SCRIPT), str(archive_path)],
+        cwd=REPO_ROOT,
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+
+    try:
+        deadline = time.monotonic() + 60
+        while not paused_path.exists() and deploy.poll() is None:
+            if time.monotonic() >= deadline:
+                break
+            time.sleep(0.02)
+        assert paused_path.exists(), "deploy did not pause in the sudo stop stand-in"
+        before = _snapshot(root)
+        calls_before = Path(env["SUDO_CALLS"]).read_text().splitlines()
+
+        rollback = _run_rollback("before-b", env, timeout=5)
+
+        assert rollback.returncode != 0
+        assert "Another deployment holds" in rollback.stderr
+        assert _snapshot(root) == before
+        assert Path(env["SUDO_CALLS"]).read_text().splitlines() == calls_before
+        assert not Path(env["SUDO_REJECTED"]).exists()
+    finally:
+        release_path.touch()
+        deploy_stdout, deploy_stderr = deploy.communicate(timeout=60)
+
+    assert deploy.returncode == 0, deploy_stdout + deploy_stderr
+    _assert_sudo_calls(env, ["stop", f"start releases/{RELEASE_SHA}"])
 
 
 def test_rollback_health_failure_stops_service_and_names_backup_and_moved_data(
@@ -1112,6 +1149,8 @@ def test_rollback_health_failure_stops_service_and_names_backup_and_moved_data(
     assert (moved_data / "b-row").read_text() == "release B data\n"
     assert str(backup) in result.stderr
     assert str(moved_data) in result.stderr
+    assert f"current points to releases/{PREVIOUS_SHA}" in result.stderr
+    assert f"data path exists at {root / 'data'}" in result.stderr
     assert "service is stopped" in result.stderr
     assert _curl_call_count(env, PREVIOUS_SHA) == 12
     assert not Path(env["CURL_BAD_CALLS"]).exists()
