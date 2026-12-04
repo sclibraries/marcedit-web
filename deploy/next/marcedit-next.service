@@ -1,0 +1,23 @@
+[Unit]
+Description=marcedit-next API service
+After=network.target
+
+[Service]
+Type=simple
+User=marcedit-next
+Group=marcedit-next
+WorkingDirectory=/opt/marcedit-next/current
+EnvironmentFile=/etc/marcedit-next.env
+ExecStart=/opt/marcedit-next/current/.venv/bin/python -m marcedit_web.api
+Restart=on-failure
+RestartSec=5
+
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/opt/marcedit-next/data
+InaccessiblePaths=-/var/www/html/marcedit-web
+
+[Install]
+WantedBy=multi-user.target

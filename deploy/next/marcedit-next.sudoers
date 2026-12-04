@@ -1,0 +1,4 @@
+# Install as /etc/sudoers.d/marcedit-next (no dot in the installed filename).
+marcedit-next ALL=(root) NOPASSWD: /bin/systemctl stop marcedit-next.service
+marcedit-next ALL=(root) NOPASSWD: /bin/systemctl start marcedit-next.service
+roconnell ALL=(marcedit-next) NOPASSWD: ALL
