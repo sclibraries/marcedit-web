@@ -19,6 +19,8 @@ TASK-280's backup and restore):
 - `check_health`: `curl -fsS --max-time 5` to
   `http://127.0.0.1:8503/marcedit-next/api/v1/health` until it answers or
   about 60 s pass.
+- Before the first backup, create `backups/` (`0700`) if absent (`backup_data`
+  makes only `backups/<time>`, without `-p`; TASK-280).
 - With `current` (A): stop (`sudo -n /bin/systemctl stop
   marcedit-next.service`); `backup_data A`; switch `current` to B (new
   link, `mv -T`); start; `check_health`. Exit 0 on success.
