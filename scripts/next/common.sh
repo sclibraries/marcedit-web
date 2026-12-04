@@ -177,8 +177,12 @@ install_release() {
     fi
 
     release_dir="$releases_dir/$archive_sha"
-    if [[ -e "$release_dir" || -L "$release_dir" ]]; then
+    if _next_release_is_installed "$archive_sha"; then
         printf 'Release %s is already installed\n' "$archive_sha" >&2
+        return 1
+    fi
+    if [[ -e "$release_dir" || -L "$release_dir" ]]; then
+        printf 'Release path already exists: %s\n' "$release_dir" >&2
         return 1
     fi
     temp_dir="$releases_dir/.tmp-$archive_sha"
@@ -230,3 +234,5 @@ install_release() {
     printf 'Unable to install release %s\n' "$archive_sha" >&2
     return 1
 }
+
+source "$(dirname -- "${BASH_SOURCE[0]}")/backup.sh"

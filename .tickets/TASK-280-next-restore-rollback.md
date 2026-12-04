@@ -1,6 +1,6 @@
 Title: Data backup and restore for the second service
 
-Status: Ready
+Status: In-Review
 Size: S
 Tier: major — storage: copies and replaces the service's data
 Milestone: M2 — R1
