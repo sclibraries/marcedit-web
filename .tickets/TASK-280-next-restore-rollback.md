@@ -1,10 +1,10 @@
 Title: Data backup and restore for the second service
 
-Status: In-Review
+Status: Completed
 Size: S
 Tier: major — storage: copies and replaces the service's data
 Milestone: M2 — R1
-Base: the local `main` commit that marks this ticket Ready
+Base: a847c6b
 Branch: codex/TASK-280
 Contract: docs/superpowers/specs/2026-11-24-r1-sign-in-second-service.md (local-only), "Service", "Deploying"
 Decisions: marcedit-web-coordination/docs/decisions/2026-12-03-task-273-package-source-and-same-sha.md (PyPI on the host; an installed SHA refuses, also after a rollback)
@@ -66,7 +66,7 @@ Plan:
 - (S)
 
 Handoff:
--
+- Head 51d8a4b (build 83f689f + fix round 1). Gates: full suite 2900 passed / 38 skipped, API 94 (one flaky Waitress teardown failure, passed on rerun), deploy 48, frontend 55. Private handoff: marcedit-web-coordination/handoffs/TASK-280.md, -fr1.md.
 
 Review:
--
+- Orchestrator, 2026-12-04: code read. Code review (Astra) BLOCKING: 10 of 13 fixed in fr1 (restore stages in `data.restoring-*` before swapping, `data` must be a directory, backup prints its name, messages name only existing paths, backup code moved to `scripts/next/backup.sh`, shared helpers, three tests tightened); 3 declined (need hand-made manifests, links in `data`, or inode exhaustion). Neon unavailable (quota); fr1 not re-reviewed. Merged 03bbba3.
