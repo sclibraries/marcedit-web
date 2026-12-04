@@ -72,7 +72,6 @@ are the source of truth.
 | [TASK-103-canned-cataloger-record-actions](.tickets/TASK-103-canned-cataloger-record-actions.md) | TASK-103 — Canned cataloger record actions | Todo |  |
 | [TASK-134-diff-uploader-widget-memory](.tickets/TASK-134-diff-uploader-widget-memory.md) | Release Diff page uploader widget memory after ingest | Todo |  |
 | [TASK-274-next-units-apache](.tickets/TASK-274-next-units-apache.md) | Units, Apache and watchdog for the second service | Todo | M |
-| [TASK-281-next-deploy-switch](.tickets/TASK-281-next-deploy-switch.md) | Deploy switch and automatic recovery for the second service | Todo | M |
 | [TASK-282-next-rollback](.tickets/TASK-282-next-rollback.md) | Manual rollback for the second service | Todo | S |
 
 ### M3 — Code health

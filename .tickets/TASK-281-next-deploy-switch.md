@@ -1,10 +1,10 @@
 Title: Deploy switch and automatic recovery for the second service
 
-Status: In-Review
+Status: Completed
 Size: M
 Tier: major — deploy: switches the running release
 Milestone: M2 — R1
-Base: the local `main` commit that marks this ticket Ready
+Base: e29dff3
 Branch: codex/TASK-281
 Contract: docs/superpowers/specs/2026-11-24-r1-sign-in-second-service.md (local-only), "Service", "Deploying"
 Decisions: marcedit-web-coordination/docs/decisions/2026-12-03-task-273-package-source-and-same-sha.md (PyPI on the host; an installed SHA refuses, also after a rollback)
@@ -78,7 +78,7 @@ Plan:
 3. Recovery paths; first deploy.
 
 Handoff:
--
+- Head 76591fb (build b0733e7 + fix round 1). Gates: full suite 2909 passed / 38 skipped, API 94, deploy 48, frontend 55. Private handoff: marcedit-web-coordination/handoffs/TASK-281.md, -fr1.md.
 
 Review:
--
+- Orchestrator, 2026-12-04: code read (health wait gave up after ~9 s). Code review (Astra) BLOCKING: 15 of 17 fixed in fr1 (recovery restores before switching back, stale link removed, health 12 x 5 s with HTTP 200 only and no curlrc, exact stop and data messages, restore_data prints the moved-aside path, A health-checked after backup/switch failure, tests show A starts on A data); 2 declined (a test root left set on the host; failed first switch has nothing to undo). Neon unavailable (quota); fr1 not re-reviewed. Merged bd73901.
