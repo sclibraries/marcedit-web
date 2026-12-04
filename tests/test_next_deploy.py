@@ -28,6 +28,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 DEPLOY_SCRIPT = REPO_ROOT / "scripts/next/deploy.sh"
 COMMON_SCRIPT = REPO_ROOT / "scripts/next/common.sh"
 RELEASE_SHA = "a" * 40
+PREVIOUS_SHA = "b" * 40
 
 
 def _release_archive(
@@ -64,13 +65,78 @@ def _environment(tmp_path: Path, root: Path, user: str = "marcedit-next") -> tup
     fake_bin = tmp_path / "bin"
     fake_bin.mkdir(exist_ok=True)
     sudo_calls = tmp_path / "sudo-calls"
+    sudo_rejected = tmp_path / "sudo-rejected"
+    started_releases = tmp_path / "started-releases"
+    start_markers = tmp_path / "start-markers"
+    health_plans = tmp_path / "health-plans"
+    curl_calls = tmp_path / "curl-calls"
+    health_plans.mkdir(exist_ok=True)
+    curl_calls.mkdir(exist_ok=True)
     commands = {
         "id": (
             "#!/bin/sh\n"
             "if [ \"$1\" = \"-un\" ]; then printf '%s\\n' \"$FAKE_EFFECTIVE_USER\"; "
             "else exit 2; fi\n"
         ),
-        "sudo": "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$SUDO_CALLS\"\n",
+        "sudo": (
+            "#!/bin/sh\n"
+            "printf '%s\\n' \"$*\" >> \"$SUDO_CALLS\"\n"
+            "case \"${3:-}\" in stop|start) ;; *)\n"
+            "    printf '%s\\n' \"$*\" >> \"$SUDO_REJECTED\"; exit 2 ;;\n"
+            "esac\n"
+            "if [ \"$#\" -ne 4 ] || [ \"$1\" != \"-n\" ] "
+            "|| [ \"$2\" != \"/bin/systemctl\" ] "
+            "|| [ \"$4\" != \"marcedit-next.service\" ]; then\n"
+            "    printf '%s\\n' \"$*\" >> \"$SUDO_REJECTED\"; exit 2\n"
+            "fi\n"
+            "action=$3\n"
+            "if [ \"$action\" = \"stop\" ]; then\n"
+            "    if [ \"${SERVICE_FAIL_STOP:-}\" = \"1\" ]; then exit 1; fi\n"
+            "elif [ \"$action\" = \"start\" ]; then\n"
+            "    target=$(readlink -- \"$CURRENT_LINK\") || exit 3\n"
+            "    printf '%s\\n' \"$target\" >> \"$STARTED_RELEASES\"\n"
+            "    if [ -f \"$DATA_DIR/start-marker\" ]; then\n"
+            "        cat \"$DATA_DIR/start-marker\" >> \"$START_MARKERS\"\n"
+            "    else printf 'missing\\n' >> \"$START_MARKERS\"; fi\n"
+            "    sha=${target##*/}\n"
+            "    if [ \"$sha\" = \"$B_RELEASE_SHA\" ]; then\n"
+            "        printf 'written\\n' > \"$B_DATA_WRITES\"\n"
+            "        printf 'B row\\n' > \"$DATA_DIR/b-row\"\n"
+            "        printf 'B extra\\n' > \"$DATA_DIR/b-extra\"\n"
+            "        printf 'B marker\\n' > \"$DATA_DIR/start-marker\"\n"
+            "    fi\n"
+            "    if [ \"$sha\" = \"${SERVICE_FAIL_START_RELEASE:-}\" ]; then exit 1; fi\n"
+            "    printf '%s\\n' \"$target\" > \"$LAST_STARTED\"\n"
+            "else exit 2; fi\n"
+        ),
+        "curl": (
+            "#!/bin/sh\n"
+            "printf '%s\\n' \"$*\" >> \"$CURL_ARG_CALLS\"\n"
+            "if [ \"$#\" -ne 9 ] || [ \"$1\" != \"-q\" ] "
+            "|| [ \"$2\" != \"-sS\" ] || [ \"$3\" != \"-o\" ] "
+            "|| [ \"$4\" != \"/dev/null\" ] || [ \"$5\" != \"-w\" ] "
+            "|| [ \"$6\" != \"%{http_code}\" ] || [ \"$7\" != \"--max-time\" ] "
+            "|| [ \"$8\" != \"5\" ] "
+            "|| [ \"$9\" != \"http://127.0.0.1:8503/marcedit-next/api/v1/health\" ]; then\n"
+            "    printf 'bad curl call\\n' >> \"$CURL_BAD_CALLS\"; exit 2\n"
+            "fi\n"
+            "target=$(cat \"$LAST_STARTED\") || exit 3\n"
+            "sha=${target##*/}\n"
+            "plan_file=\"$HEALTH_PLAN_DIR/$sha\"\n"
+            "count_file=\"$CURL_CALLS_DIR/$sha\"\n"
+            "count=0; if [ -f \"$count_file\" ]; then count=$(cat \"$count_file\"); fi\n"
+            "count=$((count + 1)); printf '%s\\n' \"$count\" > \"$count_file\"\n"
+            "plan=ok; if [ -f \"$plan_file\" ]; then plan=$(cat \"$plan_file\"); fi\n"
+            "case \"$plan\" in\n"
+            "    never) exit 28 ;;\n"
+            "    '503 then ok') if [ \"$count\" -eq 1 ]; then printf '503'; exit 0; fi ;;\n"
+            "    ok) ;;\n"
+            "    *) exit 2 ;;\n"
+            "esac\n"
+            "printf '200'\n"
+            "exit 0\n"
+        ),
+        "sleep": "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$SLEEP_CALLS\"\n",
     }
     for name, body in commands.items():
         command = fake_bin / name
@@ -82,12 +148,96 @@ def _environment(tmp_path: Path, root: Path, user: str = "marcedit-next") -> tup
             "PATH": f"{fake_bin}{os.pathsep}{env.get('PATH', '')}",
             "FAKE_EFFECTIVE_USER": user,
             "SUDO_CALLS": str(sudo_calls),
+            "SUDO_REJECTED": str(sudo_rejected),
+            "STARTED_RELEASES": str(started_releases),
+            "START_MARKERS": str(start_markers),
+            "CURRENT_LINK": str(root / "current"),
+            "DATA_DIR": str(root / "data"),
+            "LAST_STARTED": str(tmp_path / "last-started"),
+            "B_DATA_WRITES": str(tmp_path / "b-data-writes"),
+            "B_RELEASE_SHA": RELEASE_SHA,
+            "SERVICE_FAIL_START_RELEASE": "",
+            "SERVICE_FAIL_STOP": "",
+            "HEALTH_PLAN_DIR": str(health_plans),
+            "CURL_CALLS_DIR": str(curl_calls),
+            "CURL_BAD_CALLS": str(tmp_path / "curl-bad-calls"),
+            "CURL_ARG_CALLS": str(tmp_path / "curl-arg-calls"),
+            "SLEEP_CALLS": str(tmp_path / "sleep-calls"),
             "MARCEDIT_NEXT_ROOT": str(root),
             "PIP_NO_INDEX": "1",
             "PIP_CACHE_DIR": str(tmp_path / "pip-cache"),
         }
     )
     return env, sudo_calls
+
+
+def _prepare_previous_release(root: Path) -> None:
+    (root / "releases" / PREVIOUS_SHA).mkdir()
+    (root / "releases" / PREVIOUS_SHA / "marker").write_text("release A\n")
+    (root / "current").symlink_to(f"releases/{PREVIOUS_SHA}")
+    (root / "data" / "a-row").write_text("release A data\n")
+    (root / "data" / "a-only").write_text("keep this data\n")
+    (root / "data" / "start-marker").write_text("A marker\n")
+
+
+def _set_health_plan(env: dict, release_sha: str, plan: str) -> None:
+    Path(env["HEALTH_PLAN_DIR"], release_sha).write_text(plan)
+
+
+def _curl_call_count(env: dict, release_sha: str) -> int:
+    path = Path(env["CURL_CALLS_DIR"], release_sha)
+    return int(path.read_text()) if path.exists() else 0
+
+
+def _assert_sudo_calls(env: dict, expected=None) -> None:
+    calls_path = Path(env["SUDO_CALLS"])
+    if expected is None:
+        assert not calls_path.exists()
+        expected = []
+    else:
+        call_lines = []
+        for action in expected:
+            if action == "stop":
+                call_lines.append("-n /bin/systemctl stop marcedit-next.service")
+            else:
+                assert action.startswith("start ")
+                call_lines.append("-n /bin/systemctl start marcedit-next.service")
+        assert calls_path.read_text().splitlines() == call_lines
+    started = [item.split(" ", 1)[1] for item in expected if item.startswith("start ")]
+    started_path = Path(env["STARTED_RELEASES"])
+    if started:
+        assert started_path.read_text().splitlines() == started
+    else:
+        assert not started_path.exists()
+    assert not Path(env["SUDO_REJECTED"]).exists()
+
+
+def _fail_current_switch(fake_bin: Path) -> None:
+    command = fake_bin / "mv"
+    command.write_text(
+        "#!/bin/sh\n"
+        "previous=\nlast=\n"
+        "for argument do previous=$last; last=$argument; done\n"
+        "if [ \"$last\" = \"$CURRENT_LINK\" ]; then\n"
+        "    case \"$previous\" in */current.new-*) exit 1 ;; esac\n"
+        "fi\n"
+        "exec /bin/mv \"$@\"\n"
+    )
+    command.chmod(0o755)
+
+
+def _fail_restore_data_move(fake_bin: Path) -> None:
+    command = fake_bin / "mv"
+    command.write_text(
+        "#!/bin/sh\n"
+        "previous=\nlast=\n"
+        "for argument do previous=$last; last=$argument; done\n"
+        "if [ \"$previous\" = \"$DATA_DIR\" ]; then\n"
+        "    case \"$last\" in */data.before-*) exit 1 ;; esac\n"
+        "fi\n"
+        "exec /bin/mv \"$@\"\n"
+    )
+    command.chmod(0o755)
 
 
 def _run_deploy(
@@ -233,7 +383,7 @@ def test_refusals_leave_the_tree_unchanged_and_never_use_sudo(
         (root / "releases" / RELEASE_SHA).mkdir()
         (root / "releases" / RELEASE_SHA / "marker").write_text("installed\n")
 
-    env, sudo_calls = _environment(tmp_path, root, user)
+    env, _ = _environment(tmp_path, root, user)
     env["MARCEDIT_NEXT_EXTRA_PROTECTED"] = str(protected)
     if run_host_check:
         before = _snapshot(tmp_path)
@@ -255,7 +405,210 @@ def test_refusals_leave_the_tree_unchanged_and_never_use_sudo(
     if run_host_check or case == "lock_held":
         assert _snapshot(tmp_path) == before
     assert result.returncode != 0, result.stdout + result.stderr
-    assert not sudo_calls.exists()
+    _assert_sudo_calls(env)
+
+
+@pytest.mark.parametrize("health_plan", ["ok", "503 then ok"])
+def test_deploy_switches_to_healthy_release_and_backs_up_previous_data(
+    tmp_path: Path, health_plan: str
+) -> None:
+    """Deploy switches current, starts B, and checks health; backup names A."""
+    root = tmp_path / "service"
+    _service_root(root)
+    _prepare_previous_release(root)
+    (root / "backups").rmdir()
+    stale_link = root / f"current.new-{RELEASE_SHA}"
+    stale_target = tmp_path / "stale-target"
+    stale_target.mkdir()
+    stale_link.symlink_to(stale_target, target_is_directory=True)
+    archive_path = _release_archive(tmp_path, release_sha=RELEASE_SHA)
+    env, _ = _environment(tmp_path, root)
+    _set_health_plan(env, RELEASE_SHA, health_plan)
+
+    result = _run_deploy(archive_path, env)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert os.readlink(root / "current") == f"releases/{RELEASE_SHA}"
+    assert not stale_link.exists()
+    _assert_sudo_calls(env, [
+        "stop",
+        f"start releases/{RELEASE_SHA}",
+    ])
+    backups = list((root / "backups").iterdir())
+    assert len(backups) == 1
+    assert (backups[0] / "manifest").read_text() == f"{PREVIOUS_SHA}\n"
+    assert (backups[0] / "data" / "a-only").read_text() == "keep this data\n"
+    assert stat.S_IMODE((root / "backups").stat().st_mode) == 0o700
+    assert _curl_call_count(env, RELEASE_SHA) == (2 if health_plan == "503 then ok" else 1)
+    assert not Path(env["CURL_BAD_CALLS"]).exists()
+    assert Path(env["CURL_ARG_CALLS"]).read_text().splitlines() == [
+        "-q -sS -o /dev/null -w %{http_code} --max-time 5 "
+        "http://127.0.0.1:8503/marcedit-next/api/v1/health"
+    ] * (2 if health_plan == "503 then ok" else 1)
+
+
+@pytest.mark.parametrize("failure", ["never_healthy", "start_fails"])
+def test_failed_release_restores_previous_release_and_data(
+    tmp_path: Path, failure: str
+) -> None:
+    """A failed release cannot leave its schema or rows on release A's data."""
+    root = tmp_path / "service"
+    _service_root(root)
+    _prepare_previous_release(root)
+    archive_path = _release_archive(tmp_path, release_sha=RELEASE_SHA)
+    env, _ = _environment(tmp_path, root)
+    if failure == "never_healthy":
+        _set_health_plan(env, RELEASE_SHA, "never")
+    else:
+        env["SERVICE_FAIL_START_RELEASE"] = RELEASE_SHA
+
+    result = _run_deploy(archive_path, env)
+
+    assert result.returncode != 0
+    assert Path(env["B_DATA_WRITES"]).read_text() == "written\n"
+    assert os.readlink(root / "current") == f"releases/{PREVIOUS_SHA}"
+    _assert_sudo_calls(env, [
+        "stop",
+        f"start releases/{RELEASE_SHA}",
+        "stop",
+        f"start releases/{PREVIOUS_SHA}",
+    ])
+    assert (root / "data" / "a-row").read_text() == "release A data\n"
+    assert (root / "data" / "a-only").read_text() == "keep this data\n"
+    assert not (root / "data" / "b-row").exists()
+    assert not (root / "data" / "b-extra").exists()
+    moved_data = list(root.glob("data.before-*"))
+    assert len(moved_data) == 1
+    assert (moved_data[0] / "b-row").read_text() == "B row\n"
+    assert (moved_data[0] / "b-extra").read_text() == "B extra\n"
+    assert Path(env["START_MARKERS"]).read_text().splitlines() == [
+        "A marker",
+        "A marker",
+    ]
+    backup = next((root / "backups").iterdir())
+    assert (backup / "manifest").read_text() == f"{PREVIOUS_SHA}\n"
+    if failure == "never_healthy":
+        assert _curl_call_count(env, RELEASE_SHA) == 12
+        curl_args = (
+            "-q -sS -o /dev/null -w %{http_code} --max-time 5 "
+            "http://127.0.0.1:8503/marcedit-next/api/v1/health"
+        )
+        assert Path(env["CURL_ARG_CALLS"]).read_text().splitlines() == [
+            curl_args
+        ] * 13
+        assert Path(env["SLEEP_CALLS"]).read_text().splitlines() == ["5"] * 11
+        assert not Path(env["CURL_BAD_CALLS"]).exists()
+    else:
+        assert _curl_call_count(env, RELEASE_SHA) == 0
+
+
+@pytest.mark.parametrize("failure", ["a_unhealthy", "restore_fails"])
+def test_failed_recovery_leaves_service_stopped_and_names_saved_data(
+    tmp_path: Path, failure: str
+) -> None:
+    """Failed recovery stops service and keeps current aligned with its data."""
+    root = tmp_path / "service"
+    _service_root(root)
+    _prepare_previous_release(root)
+    archive_path = _release_archive(tmp_path, release_sha=RELEASE_SHA)
+    env, _ = _environment(tmp_path, root)
+    _set_health_plan(env, RELEASE_SHA, "never")
+    fake_bin = Path(env["PATH"].split(os.pathsep)[0])
+    if failure == "a_unhealthy":
+        _set_health_plan(env, PREVIOUS_SHA, "never")
+    else:
+        _fail_restore_data_move(fake_bin)
+
+    result = _run_deploy(archive_path, env)
+
+    assert result.returncode != 0
+    if failure == "a_unhealthy":
+        _assert_sudo_calls(env, [
+            "stop",
+            f"start releases/{RELEASE_SHA}",
+            "stop",
+            f"start releases/{PREVIOUS_SHA}",
+            "stop",
+        ])
+        assert os.readlink(root / "current") == f"releases/{PREVIOUS_SHA}"
+        assert (root / "data" / "a-row").read_text() == "release A data\n"
+    else:
+        _assert_sudo_calls(env, [
+            "stop",
+            f"start releases/{RELEASE_SHA}",
+            "stop",
+        ])
+        assert os.readlink(root / "current") == f"releases/{RELEASE_SHA}"
+        assert (root / "data" / "b-row").read_text() == "B row\n"
+        assert (root / "data" / "b-extra").read_text() == "B extra\n"
+        assert "Unable to move current data" in result.stderr
+        assert "data.restoring-" in result.stderr
+    backup = next((root / "backups").iterdir())
+    assert str(backup) in result.stderr
+    if failure == "a_unhealthy":
+        moved_data = next(root.glob("data.before-*"))
+        assert str(moved_data) in result.stderr
+        assert (moved_data / "b-row").is_file()
+
+
+@pytest.mark.parametrize("failure", ["stop_refused", "switch_fails"])
+def test_refused_stop_or_switch_keeps_previous_release_current(
+    tmp_path: Path, failure: str
+) -> None:
+    """A refused stop or atomic-link failure never starts the new release."""
+    root = tmp_path / "service"
+    _service_root(root)
+    _prepare_previous_release(root)
+    (root / "backups").rmdir()
+    archive_path = _release_archive(tmp_path, release_sha=RELEASE_SHA)
+    env, _ = _environment(tmp_path, root)
+    fake_bin = Path(env["PATH"].split(os.pathsep)[0])
+    if failure == "stop_refused":
+        env["SERVICE_FAIL_STOP"] = "1"
+    else:
+        _fail_current_switch(fake_bin)
+
+    result = _run_deploy(archive_path, env)
+
+    assert result.returncode != 0
+    assert os.readlink(root / "current") == f"releases/{PREVIOUS_SHA}"
+    assert (root / "releases" / RELEASE_SHA).is_dir()
+    if failure == "stop_refused":
+        _assert_sudo_calls(env, ["stop"])
+        assert not (root / "backups").exists()
+        assert "another deploy needs a new SHA" in result.stderr
+    else:
+        _assert_sudo_calls(env, [
+            "stop",
+            f"start releases/{PREVIOUS_SHA}",
+        ])
+        backup = next((root / "backups").iterdir())
+        assert (backup / "manifest").read_text() == f"{PREVIOUS_SHA}\n"
+        assert _curl_call_count(env, PREVIOUS_SHA) == 1
+
+
+def test_first_deploy_health_failure_quarantines_data_and_removes_current(
+    tmp_path: Path,
+) -> None:
+    """A failed first release is stopped and leaves a fresh private data directory."""
+    root = tmp_path / "service"
+    _service_root(root)
+    (root / "data" / "first-deploy-data").write_text("preserve failed state\n")
+    archive_path = _release_archive(tmp_path, release_sha=RELEASE_SHA)
+    env, _ = _environment(tmp_path, root)
+    _set_health_plan(env, RELEASE_SHA, "never")
+
+    result = _run_deploy(archive_path, env)
+
+    assert result.returncode != 0
+    _assert_sudo_calls(env, [f"start releases/{RELEASE_SHA}", "stop"])
+    assert not (root / "current").exists()
+    failed_data = next(root.glob("data.failed-*"))
+    assert (failed_data / "first-deploy-data").read_text() == "preserve failed state\n"
+    assert (failed_data / "b-row").is_file()
+    assert list((root / "data").iterdir()) == []
+    assert stat.S_IMODE((root / "data").stat().st_mode) == 0o700
+    assert not list((root / "backups").iterdir())
 
 
 def test_release_installs_directly_and_venv_survives_rename(tmp_path: Path) -> None:
@@ -265,7 +618,7 @@ def test_release_installs_directly_and_venv_survives_rename(tmp_path: Path) -> N
     root = tmp_path / "protected-next"
     _service_root(root)
     archive_path = _release_archive(tmp_path)
-    env, sudo_calls = _environment(tmp_path, root)
+    env, _ = _environment(tmp_path, root)
     env["MARCEDIT_NEXT_EXTRA_PROTECTED"] = str(protected)
     stale_temp = root / "releases" / f".tmp-{RELEASE_SHA}"
     stale_temp.mkdir()
@@ -291,7 +644,10 @@ def test_release_installs_directly_and_venv_survives_rename(tmp_path: Path) -> N
     prefix, pip_path = result.stdout.splitlines()
     assert Path(prefix) == (release / ".venv").resolve()
     assert Path(pip_path).is_relative_to((release / ".venv").resolve())
-    assert not sudo_calls.exists()
+    _assert_sudo_calls(env, [f"start releases/{RELEASE_SHA}"])
+    assert os.readlink(root / "current") == f"releases/{RELEASE_SHA}"
+    assert _curl_call_count(env, RELEASE_SHA) == 1
+    assert not Path(env["CURL_BAD_CALLS"]).exists()
 
 
 def test_offline_requirement_failure_removes_temporary_release(tmp_path: Path) -> None:
@@ -301,14 +657,14 @@ def test_offline_requirement_failure_removes_temporary_release(tmp_path: Path) -
     archive_path = _release_archive(
         tmp_path, "task279-package-that-does-not-exist==999999.0"
     )
-    env, sudo_calls = _environment(tmp_path, root)
+    env, _ = _environment(tmp_path, root)
 
     result = _run_deploy(archive_path, env)
 
     assert result.returncode != 0
     assert not list((root / "releases").glob(".tmp-*"))
     assert not (root / "releases" / RELEASE_SHA).exists()
-    assert not sudo_calls.exists()
+    _assert_sudo_calls(env)
 
 
 def _run_next_function(env: dict, function: str, *args: str, umask_000: bool = False):
@@ -401,6 +757,11 @@ def test_backup_restore_preserves_wal_and_replaces_all_data(tmp_path: Path) -> N
 
     restore_result = _run_next_function(env, "restore_data", backup.name)
     assert restore_result.returncode == 0, restore_result.stdout + restore_result.stderr
+    moved_data = Path(restore_result.stdout.rstrip("\n"))
+    assert restore_result.stdout == f"{moved_data}\n"
+    assert moved_data.parent == root
+    assert moved_data.name.startswith("data.before-")
+    assert moved_data.is_dir()
     restored_database = root / "data" / "marcedit.db"
     assert Path(str(restored_database) + "-wal").read_bytes() == saved_wal
     assert Path(str(restored_database) + "-shm").read_bytes() == saved_shm
@@ -416,6 +777,7 @@ def test_backup_restore_preserves_wal_and_replaces_all_data(tmp_path: Path) -> N
     assert restore_without_current_data.returncode == 0, (
         restore_without_current_data.stdout + restore_without_current_data.stderr
     )
+    assert restore_without_current_data.stdout == ""
     assert set(root.glob("data.before-*")) == previous_data_paths
     assert (root / "data" / "marcedit.db").is_file()
 
