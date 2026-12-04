@@ -11,6 +11,7 @@ import stat
 import subprocess
 import sys
 import tarfile
+import time
 from pathlib import Path
 
 import pytest
@@ -26,6 +27,7 @@ import fcntl
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DEPLOY_SCRIPT = REPO_ROOT / "scripts/next/deploy.sh"
+ROLLBACK_SCRIPT = REPO_ROOT / "scripts/next/rollback.sh"
 COMMON_SCRIPT = REPO_ROOT / "scripts/next/common.sh"
 RELEASE_SHA = "a" * 40
 PREVIOUS_SHA = "b" * 40
@@ -245,6 +247,19 @@ def _run_deploy(
 ) -> subprocess.CompletedProcess:
     return subprocess.run(
         ["bash", str(DEPLOY_SCRIPT), str(archive_path)],
+        cwd=REPO_ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+    )
+
+
+def _run_rollback(
+    backup_name: str, env: dict, timeout: int = 60
+) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        ["bash", str(ROLLBACK_SCRIPT), backup_name],
         cwd=REPO_ROOT,
         env=env,
         capture_output=True,
@@ -950,3 +965,153 @@ def test_failed_restore_keeps_old_data_and_backup_locations(tmp_path: Path) -> N
     assert _snapshot(root / "data") == old_data_before
     assert not restoring_data.exists()
     assert _snapshot(backup) == backup_before
+
+
+def test_rollback_restores_named_release_and_data_and_blocks_same_sha_deploy(
+    tmp_path: Path,
+) -> None:
+    """A named backup restores A and an installed B SHA cannot be reused to roll forward."""
+    root = tmp_path / "service"
+    _service_root(root)
+    env, _ = _environment(tmp_path, root)
+    archive_a = _release_archive(tmp_path, release_sha=PREVIOUS_SHA)
+    archive_b = _release_archive(tmp_path, release_sha=RELEASE_SHA)
+
+    deploy_a = _run_deploy(archive_a, env)
+    assert deploy_a.returncode == 0, deploy_a.stdout + deploy_a.stderr
+    (root / "data" / "a-row").write_text("release A data\n")
+    (root / "data" / "a-only").write_text("keep this data\n")
+    (root / "data" / "start-marker").write_text("A marker\n")
+
+    deploy_b = _run_deploy(archive_b, env)
+    assert deploy_b.returncode == 0, deploy_b.stdout + deploy_b.stderr
+    backups = list((root / "backups").iterdir())
+    assert len(backups) == 1
+    backup = backups[0]
+    assert (backup / "manifest").read_text() == f"{PREVIOUS_SHA}\n"
+
+    rollback = _run_rollback(backup.name, env)
+
+    assert rollback.returncode == 0, rollback.stdout + rollback.stderr
+    assert f"current is {PREVIOUS_SHA}" in rollback.stdout
+    assert "newer release cannot be deployed again" in rollback.stdout
+    assert "use a new SHA to roll forward" in rollback.stdout
+    assert os.readlink(root / "current") == f"releases/{PREVIOUS_SHA}"
+    assert (root / "data" / "a-row").read_text() == "release A data\n"
+    assert (root / "data" / "a-only").read_text() == "keep this data\n"
+    assert not (root / "data" / "b-row").exists()
+    assert Path(env["START_MARKERS"]).read_text().splitlines() == [
+        "missing",
+        "A marker",
+        "A marker",
+    ]
+    assert _curl_call_count(env, PREVIOUS_SHA) == 2
+
+    before = _snapshot(root)
+    redeploy_b = _run_deploy(archive_b, env)
+
+    assert redeploy_b.returncode != 0
+    assert "already installed" in redeploy_b.stderr
+    assert _snapshot(root) == before
+    _assert_sudo_calls(
+        env,
+        [
+            f"start releases/{PREVIOUS_SHA}",
+            "stop",
+            f"start releases/{RELEASE_SHA}",
+            "stop",
+            f"start releases/{PREVIOUS_SHA}",
+        ],
+    )
+    assert not Path(env["CURL_BAD_CALLS"]).exists()
+
+
+@pytest.mark.parametrize("case", ["bad_backup", "wrong_user", "lock_held"])
+def test_rollback_refusals_leave_the_tree_unchanged_and_never_use_sudo(
+    tmp_path: Path, case: str
+) -> None:
+    """Bad authorization, backup, or shared lock refuses rollback before service commands."""
+    root = tmp_path / "service"
+    _service_root(root)
+    for release_sha in (PREVIOUS_SHA, RELEASE_SHA):
+        (root / "releases" / release_sha).mkdir()
+    (root / "current").symlink_to(f"releases/{RELEASE_SHA}")
+    (root / "data" / "b-row").write_text("release B data\n")
+    backup = root / "backups" / "before-b"
+    backup.mkdir()
+    (backup / "data").mkdir()
+    (backup / "data" / "a-row").write_text("release A data\n")
+    (backup / "manifest").write_text(f"{PREVIOUS_SHA}\n")
+    user = "someone-else" if case == "wrong_user" else "marcedit-next"
+    env, _ = _environment(tmp_path, root, user)
+    backup_name = "missing" if case == "bad_backup" else backup.name
+    before = _snapshot(root)
+
+    if case == "lock_held":
+        lock_path = root / ".deploy.lock"
+        holder = subprocess.Popen(
+            ["flock", "--no-fork", str(lock_path), "sleep", "30"]
+        )
+        try:
+            lock_acquired = False
+            for _ in range(100):
+                if holder.poll() is not None:
+                    break
+                probe = subprocess.run(
+                    ["flock", "-n", str(lock_path), "true"],
+                    capture_output=True,
+                    timeout=2,
+                )
+                if probe.returncode != 0:
+                    lock_acquired = True
+                    break
+                time.sleep(0.01)
+            assert lock_acquired
+            result = _run_rollback(backup_name, env, timeout=5)
+        finally:
+            if holder.poll() is None:
+                holder.terminate()
+            holder.wait(timeout=5)
+    else:
+        result = _run_rollback(backup_name, env)
+
+    assert result.returncode != 0, result.stdout + result.stderr
+    assert _snapshot(root) == before
+    _assert_sudo_calls(env)
+
+
+def test_rollback_health_failure_stops_service_and_names_backup_and_moved_data(
+    tmp_path: Path,
+) -> None:
+    """An unhealthy restored release remains stopped with both data locations identified."""
+    root = tmp_path / "service"
+    _service_root(root)
+    for release_sha in (PREVIOUS_SHA, RELEASE_SHA):
+        (root / "releases" / release_sha).mkdir()
+    (root / "current").symlink_to(f"releases/{RELEASE_SHA}")
+    (root / "data" / "b-row").write_text("release B data\n")
+    backup = root / "backups" / "before-b"
+    backup.mkdir()
+    (backup / "data").mkdir()
+    (backup / "data" / "a-row").write_text("release A data\n")
+    (backup / "data" / "start-marker").write_text("A marker\n")
+    (backup / "manifest").write_text(f"{PREVIOUS_SHA}\n")
+    env, _ = _environment(tmp_path, root)
+    _set_health_plan(env, PREVIOUS_SHA, "never")
+
+    result = _run_rollback(backup.name, env)
+
+    assert result.returncode != 0
+    _assert_sudo_calls(
+        env,
+        ["stop", f"start releases/{PREVIOUS_SHA}", "stop"],
+    )
+    assert os.readlink(root / "current") == f"releases/{PREVIOUS_SHA}"
+    assert (root / "data" / "a-row").read_text() == "release A data\n"
+    moved_data = next(root.glob("data.before-*"))
+    assert (moved_data / "b-row").read_text() == "release B data\n"
+    assert str(backup) in result.stderr
+    assert str(moved_data) in result.stderr
+    assert "service is stopped" in result.stderr
+    assert _curl_call_count(env, PREVIOUS_SHA) == 12
+    assert not Path(env["CURL_BAD_CALLS"]).exists()
