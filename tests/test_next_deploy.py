@@ -324,9 +324,9 @@ def _run_next_function(env: dict, function: str, *args: str, umask_000: bool = F
     )
 
 
-def _freeze_next_time(fake_bin: Path, timestamp: str = "20261203T120000Z") -> None:
+def _freeze_next_time(fake_bin: Path) -> None:
     command = fake_bin / "date"
-    command.write_text(f"#!/bin/sh\nprintf '%s\\n' '{timestamp}'\n")
+    command.write_text("#!/bin/sh\nprintf '%s\\n' '20261203T120000Z'\n")
     command.chmod(0o755)
 
 
@@ -336,8 +336,16 @@ def _fail_after_copying_first_file(fake_bin: Path) -> None:
         "#!/bin/sh\n"
         "source=$3\n"
         "destination=$4\n"
-        "mkdir -p \"$destination/data\"\n"
-        "/bin/cp -a \"$source/first\" \"$destination/data/\"\n"
+        "case \"$destination\" in */) target=\"${destination}data\" ;; *) target=\"$destination\" ;; esac\n"
+        "if [ -n \"${CP_MANIFEST_STATE_FILE:-}\" ]; then\n"
+        "    if [ -e \"$destination/manifest\" ]; then state=present; else state=absent; fi\n"
+        "    printf '%s\\n' \"$state\" > \"$CP_MANIFEST_STATE_FILE\"\n"
+        "fi\n"
+        "mkdir -p \"$target\" || exit 2\n"
+        "/bin/cp -a \"$source/first\" \"$target/\" || exit 3\n"
+        "if [ -n \"${CP_PARTIAL_STATE_FILE:-}\" ]; then\n"
+        "    printf 'written\\n' > \"$CP_PARTIAL_STATE_FILE\"\n"
+        "fi\n"
         "exit 1\n"
     )
     command.chmod(0o755)
@@ -367,8 +375,9 @@ def test_backup_restore_preserves_wal_and_replaces_all_data(tmp_path: Path) -> N
         check=True,
         timeout=15,
     )
-    assert Path(str(database) + "-wal").is_file()
-    assert Path(str(database) + "-shm").is_file()
+    source_wal = Path(str(database) + "-wal").read_bytes()
+    source_shm = Path(str(database) + "-shm").read_bytes()
+    assert source_wal
 
     scratch_database = tmp_path / "main-only.db"
     shutil.copy2(database, scratch_database)
@@ -378,10 +387,12 @@ def test_backup_restore_preserves_wal_and_replaces_all_data(tmp_path: Path) -> N
     backup_result = _run_next_function(env, "backup_data", RELEASE_SHA)
     assert backup_result.returncode == 0, backup_result.stdout + backup_result.stderr
     backup = next((root / "backups").iterdir())
+    assert backup_result.stdout == f"{backup.name}\n"
     assert (backup / "manifest").read_text() == f"{RELEASE_SHA}\n"
     saved_wal = (backup / "data" / "marcedit.db-wal").read_bytes()
     saved_shm = (backup / "data" / "marcedit.db-shm").read_bytes()
-    assert saved_wal
+    assert saved_wal == source_wal
+    assert saved_shm == source_shm
 
     with sqlite3.connect(database) as connection:
         connection.execute("INSERT INTO items VALUES (?)", ("after-backup",))
@@ -398,6 +409,15 @@ def test_backup_restore_preserves_wal_and_replaces_all_data(tmp_path: Path) -> N
         assert connection.execute("SELECT value FROM items").fetchall() == [
             ("wal-only",)
         ]
+
+    previous_data_paths = set(root.glob("data.before-*"))
+    shutil.rmtree(root / "data")
+    restore_without_current_data = _run_next_function(env, "restore_data", backup.name)
+    assert restore_without_current_data.returncode == 0, (
+        restore_without_current_data.stdout + restore_without_current_data.stderr
+    )
+    assert set(root.glob("data.before-*")) == previous_data_paths
+    assert (root / "data" / "marcedit.db").is_file()
 
 
 def test_backup_and_restore_keep_private_modes_under_zero_umask(tmp_path: Path) -> None:
@@ -440,16 +460,33 @@ def test_failed_backup_cleans_partial_and_refuses_existing_name(tmp_path: Path) 
     root = tmp_path / "service"
     _service_root(root)
     (root / "releases" / RELEASE_SHA).mkdir()
-    (root / "data" / "first").write_text("first\n")
-    (root / "data" / "second").write_text("second\n")
     env, _ = _environment(tmp_path, root)
     fake_bin = Path(env["PATH"].split(os.pathsep)[0])
     _freeze_next_time(fake_bin)
     _fail_after_copying_first_file(fake_bin)
+    manifest_state = tmp_path / "manifest-state"
+    partial_state = tmp_path / "partial-state"
+    env["CP_MANIFEST_STATE_FILE"] = str(manifest_state)
+    env["CP_PARTIAL_STATE_FILE"] = str(partial_state)
+
+    data_dir = root / "data"
+    data_dir.rmdir()
+    data_dir.write_text("not a directory\n")
+    result = _run_next_function(env, "backup_data", RELEASE_SHA)
+    assert result.returncode != 0
+    assert not list((root / "backups").iterdir())
+    assert not manifest_state.exists()
+    assert not partial_state.exists()
+    data_dir.unlink()
+    data_dir.mkdir()
+    (data_dir / "first").write_text("first\n")
+    (data_dir / "second").write_text("second\n")
 
     result = _run_next_function(env, "backup_data", RELEASE_SHA)
     assert result.returncode != 0
     partial_backup = root / "backups" / "20261203T120000Z"
+    assert manifest_state.read_text() == "absent\n"
+    assert partial_state.read_text() == "written\n"
     assert not partial_backup.exists()
     assert not (partial_backup / "manifest").exists()
 
@@ -487,6 +524,9 @@ def test_check_backup_refuses_invalid_backup_layout(tmp_path: Path, case: str) -
         (backup / "data").mkdir()
         (backup / "manifest").write_text(f"{RELEASE_SHA}\n")
     if case == "traversal":
+        traversal_backup = root / "x"
+        (traversal_backup / "data").mkdir(parents=True)
+        (traversal_backup / "manifest").write_text(f"{RELEASE_SHA}\n")
         backup_name = "../x"
     elif case == "symlink_out":
         outside = tmp_path / "outside"
@@ -540,9 +580,11 @@ def test_failed_restore_keeps_old_data_and_backup_locations(tmp_path: Path) -> N
 
     result = _run_next_function(env, "restore_data", backup.name)
 
-    old_data = root / "data.before-20261203T120000Z"
+    restoring_data = root / "data.restoring-20261203T120000Z"
     assert result.returncode != 0
-    assert str(old_data) in result.stderr
+    assert f"data is unchanged at {root / 'data'}" in result.stderr
     assert str(backup) in result.stderr
-    assert _snapshot(old_data) == old_data_before
+    assert str(restoring_data) not in result.stderr
+    assert _snapshot(root / "data") == old_data_before
+    assert not restoring_data.exists()
     assert _snapshot(backup) == backup_before
