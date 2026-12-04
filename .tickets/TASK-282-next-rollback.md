@@ -1,6 +1,6 @@
 Title: Manual rollback for the second service
 
-Status: Todo
+Status: Ready
 Size: S
 Tier: major — deploy: replaces the running release and its data by hand
 Milestone: M2 — R1
@@ -17,8 +17,12 @@ Why:
 Scope:
 - `scripts/next/rollback.sh <backup-name>`, run like deploy (from the
   folder the scripts were copied to): `check_host`, `take_lock`,
-  `check_backup` before stopping anything; then stop, switch `current` to
-  the manifest's release, `restore_data`, start, `check_health`. Any
+  `check_backup` before stopping anything; then stop, `restore_data`, switch
+  `current` to the manifest's release, start, `check_health` (restore before
+  the switch, so a failed restore leaves `current` matching `data`; TASK-281).
+- Move deploy's `stop_service`, `start_service`, `switch_current` and
+  `check_health` unchanged from `deploy.sh` into `scripts/next/service.sh`,
+  sourced by `common.sh` like `backup.sh`; deploy and rollback both use them. Any
   failure after the stop leaves the service stopped and names the backup and
   the moved-aside data. When done it says that the newer release can't be
   deployed again and a new SHA rolls forward (owner, 2026-12-03).
@@ -27,7 +31,8 @@ Out of scope:
 - Anything deploy does; units and sudoers (TASK-274).
 
 Likely files:
-- `scripts/next/rollback.sh`, `tests/test_next_deploy.py`
+- `scripts/next/rollback.sh`, `scripts/next/service.sh` (new),
+  `scripts/next/deploy.sh`, `scripts/next/common.sh`, `tests/test_next_deploy.py`
 
 Acceptance tests (The service stand-in: `sudo` accepts only `-n /bin/systemctl stop|start
 marcedit-next.service` (anything else fails the test), records each call and,
