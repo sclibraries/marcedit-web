@@ -1,6 +1,6 @@
 Title: Deploy switch and automatic recovery for the second service
 
-Status: Ready
+Status: In-Review
 Size: M
 Tier: major — deploy: switches the running release
 Milestone: M2 — R1

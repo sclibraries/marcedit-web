@@ -22,6 +22,18 @@ _next_paths_overlap() {
         || _next_path_is_at_or_below "$2" "$1"
 }
 
+_next_release_sha_from_archive() {
+    local archive_path="${1:-}"
+    local archive_name
+
+    archive_name="$(basename -- "$archive_path")"
+    if [[ ! "$archive_name" =~ ^marcedit-next-([0-9a-f]{40})\.tar\.gz$ ]]; then
+        printf 'Invalid release archive name: %s\n' "$archive_name" >&2
+        return 1
+    fi
+    printf '%s\n' "${BASH_REMATCH[1]}"
+}
+
 check_host() {
     local user
     local root
@@ -151,11 +163,7 @@ install_release() {
     fi
     archive_name="$(basename -- "$archive_path")"
     sidecar_file="$archive_path.sha256"
-    if [[ ! "$archive_name" =~ ^marcedit-next-([0-9a-f]{40})\.tar\.gz$ ]]; then
-        printf 'Invalid release archive name: %s\n' "$archive_name" >&2
-        return 1
-    fi
-    archive_sha="${BASH_REMATCH[1]}"
+    archive_sha="$(_next_release_sha_from_archive "$archive_path")" || return 1
     release_name="marcedit-next-$archive_sha"
     archive_path="$(realpath -e -- "$archive_path")" || {
         printf 'Release archive does not exist\n' >&2

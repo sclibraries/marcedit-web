@@ -140,4 +140,7 @@ restore_data() {
         fi
         return 1
     fi
+    if [[ "$had_data" -eq 1 ]]; then
+        printf '%s\n' "$old_data_dir"
+    fi
 }
