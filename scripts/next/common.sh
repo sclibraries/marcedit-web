@@ -244,3 +244,4 @@ install_release() {
 }
 
 source "$(dirname -- "${BASH_SOURCE[0]}")/backup.sh"
+source "$(dirname -- "${BASH_SOURCE[0]}")/service.sh"
