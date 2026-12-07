@@ -1,0 +1,14 @@
+# deploy/next/marcedit-next.conf.snippet (TASK-283)
+# Add inside the existing :443 vhost.
+
+<Location /marcedit-next>
+    AuthType shibboleth
+    ShibRequestSetting requireSession 1
+    Require shib-session
+
+    RequestHeader set X-MarcEdit-User "expr=%{REMOTE_USER}"
+    Include /etc/httpd/marcedit-next-attestation.conf
+</Location>
+
+ProxyPass        /marcedit-next/ http://127.0.0.1:8503/marcedit-next/
+ProxyPassReverse /marcedit-next/ http://127.0.0.1:8503/marcedit-next/
