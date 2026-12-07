@@ -10,9 +10,9 @@ This guide installs the API service on libtools2 alongside production
 install files. The release archive does not contain `deploy/next/`.
 
 ```bash
-git clone https://github.com/sclibraries/marcedit-web.git /tmp/marcedit-next-setup
-git -C /tmp/marcedit-next-setup checkout 25ba687d88daa8519bee75015bc78021299df263
-git -C /tmp/marcedit-next-setup rev-parse HEAD
+git clone https://github.com/sclibraries/marcedit-web.git /tmp/marcedit-next-setup && \
+    git -C /tmp/marcedit-next-setup checkout 25ba687d88daa8519bee75015bc78021299df263 && \
+    git -C /tmp/marcedit-next-setup rev-parse HEAD
 ```
 
 **Check:** the last command prints
@@ -23,19 +23,18 @@ git -C /tmp/marcedit-next-setup rev-parse HEAD
 **Root**
 
 ```bash
-useradd --system --user-group --shell /sbin/nologin marcedit-next
-install -d -o marcedit-next -g marcedit-next -m 0750 /opt/marcedit-next
-install -d -o marcedit-next -g marcedit-next -m 0700 \
-    /opt/marcedit-next/data /opt/marcedit-next/backups /opt/marcedit-next/incoming
-id -Gn marcedit-next
-ls -ld /opt/marcedit-next /opt/marcedit-next/data \
-    /opt/marcedit-next/backups /opt/marcedit-next/incoming
+test ! -e /opt/marcedit-next &&
+    useradd --system --user-group --shell /sbin/nologin marcedit-next &&
+    install -d -o marcedit-next -g marcedit-next -m 0750 /opt/marcedit-next &&
+    install -d -o marcedit-next -g marcedit-next -m 0700 \
+        /opt/marcedit-next/data /opt/marcedit-next/backups /opt/marcedit-next/incoming &&
+    id -Gn marcedit-next &&
+    ls -ld /opt/marcedit-next /opt/marcedit-next/data \
+        /opt/marcedit-next/backups /opt/marcedit-next/incoming
 ```
 
-**Check:** the group listing contains only `marcedit-next`; the directory
-listing shows the requested owners and modes. Deploy scripts reject symlinks at `data`,
-`backups`, `releases` and `.deploy.lock`, and reject a deployment root that
-overlaps `/var/www/html`.
+**Check:** `id -Gn` shows only the private group; `ls -ld` shows requested owners/modes.
+Deploy refuses symlinks at `data`, `backups`, `releases`, `.deploy.lock`, or roots overlapping `/var/www/html`; if the root exists, stop and ask (fresh install only).
 
 **Root** — install the example, then edit only the installed copy. Generate
 one proxy secret and keep it for step 7; set the admin email in the installed
@@ -66,12 +65,19 @@ The listing shows `root root` and mode `-rw-------`.
 ```bash
 install -D -o root -g root -m 0755 \
     /tmp/marcedit-next-setup/deploy/next/marcedit-next-watchdog.sh \
-    /usr/local/libexec/marcedit-next-watchdog
-getenforce
-restorecon -v /usr/local/libexec/marcedit-next-watchdog
-ls -Z /usr/local/libexec/marcedit-next-watchdog
-setsebool -P httpd_can_network_connect on
-getsebool httpd_can_network_connect
+    /usr/local/libexec/marcedit-next-watchdog &&
+    getenforce &&
+    restorecon -v /usr/local/libexec/marcedit-next-watchdog &&
+    ls -Z /usr/local/libexec/marcedit-next-watchdog &&
+    getsebool httpd_can_network_connect
+```
+
+If `getsebool` reports `on`, leave the boolean as it is. If it reports `off`,
+**Root** runs:
+
+```bash
+setsebool -P httpd_can_network_connect on &&
+    getsebool httpd_can_network_connect
 ```
 
 **Check:** `getenforce` reports `Enforcing`; `ls -Z` shows the restored label;
@@ -88,12 +94,12 @@ ausearch -m avc -ts recent
 filename, then validate the installed file.
 
 ```bash
-visudo -cf /tmp/marcedit-next-setup/deploy/next/marcedit-next.sudoers
+visudo -cf /tmp/marcedit-next-setup/deploy/next/marcedit-next.sudoers &&
 install -o root -g root -m 0440 \
     /tmp/marcedit-next-setup/deploy/next/marcedit-next.sudoers \
-    /etc/sudoers.d/marcedit-next
-visudo -cf /etc/sudoers.d/marcedit-next
-ls -l /etc/sudoers.d/marcedit-next
+    /etc/sudoers.d/marcedit-next &&
+    visudo -cf /etc/sudoers.d/marcedit-next &&
+    ls -l /etc/sudoers.d/marcedit-next
 ```
 
 The rules allow `marcedit-next` to stop and start `marcedit-next.service` as
@@ -123,8 +129,7 @@ systemctl is-enabled marcedit-next.service marcedit-next-watchdog.timer
 systemctl is-active marcedit-next-watchdog.timer
 ```
 
-**Check:** the service is enabled but not started; the watchdog timer is
-enabled and active.
+**Check:** the service is enabled but not started; the watchdog timer is enabled and active.
 
 ## 6. Deploy the first release
 
@@ -134,42 +139,37 @@ in both filenames. Run these commands from the repository root.
 
 ```bash
 RELEASE_SHA='<40-character release SHA>'
-scp "dist-release/marcedit-next-${RELEASE_SHA}.tar.gz" roconnell@libtools2.smith.edu:/tmp/
-scp "dist-release/marcedit-next-${RELEASE_SHA}.tar.gz.sha256" roconnell@libtools2.smith.edu:/tmp/
+scp "dist-release/marcedit-next-${RELEASE_SHA}.tar.gz" roconnell@libtools2.smith.edu:/tmp/ &&
+    scp "dist-release/marcedit-next-${RELEASE_SHA}.tar.gz.sha256" roconnell@libtools2.smith.edu:/tmp/
 ```
 
 **Check:** both files are in `/tmp` on libtools2 with their exact names.
 
 **Deployer, on libtools2 as `roconnell`** — copy them into `incoming/`, verify
-the sidecar there before extracting anything, then extract the release bundle
-so its `scripts/next/deploy.sh` is available.
+the sidecar there before extracting the release bundle so its
+`scripts/next/deploy.sh` is available.
 
 ```bash
 RELEASE_SHA='<40-character release SHA>'
-sudo -u marcedit-next cp "/tmp/marcedit-next-${RELEASE_SHA}.tar.gz" /opt/marcedit-next/incoming/
-sudo -u marcedit-next cp "/tmp/marcedit-next-${RELEASE_SHA}.tar.gz.sha256" /opt/marcedit-next/incoming/
-sudo -u marcedit-next bash -c '
+chmod 0644 "/tmp/marcedit-next-${RELEASE_SHA}.tar.gz" \
+    "/tmp/marcedit-next-${RELEASE_SHA}.tar.gz.sha256" &&
+    sudo -u marcedit-next cp "/tmp/marcedit-next-${RELEASE_SHA}.tar.gz" /opt/marcedit-next/incoming/ &&
+    sudo -u marcedit-next cp "/tmp/marcedit-next-${RELEASE_SHA}.tar.gz.sha256" /opt/marcedit-next/incoming/ &&
+    rm -f "/tmp/marcedit-next-${RELEASE_SHA}.tar.gz" \
+        "/tmp/marcedit-next-${RELEASE_SHA}.tar.gz.sha256" &&
+    sudo -u marcedit-next bash -c '
     cd /opt/marcedit-next/incoming &&
     sha256sum -c "marcedit-next-${1}.tar.gz.sha256" &&
     tar -xzf "marcedit-next-${1}.tar.gz" -C /opt/marcedit-next/incoming
-' _ "$RELEASE_SHA"
-```
-
-**Check:** `sha256sum -c` reports `OK` before `tar` runs.
-
-**Deployer, on libtools2 as `roconnell`** — `deploy.sh` takes one archive
-argument. It checks the adjacent `.sha256` sidecar and installs the release
-under `releases/`.
-
-```bash
-RELEASE_SHA='<40-character release SHA>'
-sudo -u marcedit-next \
+' _ "$RELEASE_SHA" &&
+    sudo -u marcedit-next \
     "/opt/marcedit-next/incoming/marcedit-next-${RELEASE_SHA}/scripts/next/deploy.sh" \
-    "/opt/marcedit-next/incoming/marcedit-next-${RELEASE_SHA}.tar.gz"
-curl -fsS http://127.0.0.1:8503/marcedit-next/api/v1/health
+    "/opt/marcedit-next/incoming/marcedit-next-${RELEASE_SHA}.tar.gz" &&
+    curl -fsS http://127.0.0.1:8503/marcedit-next/api/v1/health
 ```
 
-**Check:** the health request returns HTTP 200 and `{"ok": true}`.
+**Check:** the sidecar reports `OK` before extraction; health returns HTTP 200 with `{"ok": true}`.
+`deploy.sh` builds the release's `.venv` as `marcedit-next` using `pip install -r requirements-api.txt`; libtools2 needs PyPI access (campus proxy if required).
 
 ## 7. Add Apache proxying and sign in
 
@@ -205,33 +205,21 @@ attestation `Include` names `/etc/httpd/marcedit-next-attestation.conf`.
 **Root**
 
 ```bash
-apachectl configtest
-systemctl reload httpd
+apachectl configtest &&
+    systemctl reload httpd &&
+    rm -rf /tmp/marcedit-next-setup
 ```
 
-**Check:** configtest reports `Syntax OK`; sign in at
+**Check:** configtest reports `Syntax OK`; reload succeeds. Sign in at
 `https://libtools2.smith.edu/marcedit-next/`. Keep the trailing slash; the
 bare `/marcedit-next` returns 404 after sign-in.
 
 ## 8. Deploy later releases, roll back and inspect logs
 
 **Deployer** — repeat step 6's transfer, copy, checksum and extraction with a
-new SHA, then run that extracted release's `deploy.sh` with its archive path.
-An installed SHA cannot be deployed again; roll forward with a new SHA. Each
-deployment after the first backs up the previous data. The first deployment
-creates no backup.
-
-**Deployer, on libtools2 as `roconnell`**
-
-```bash
-RELEASE_SHA='<new 40-character release SHA>'
-sudo -u marcedit-next \
-    "/opt/marcedit-next/incoming/marcedit-next-${RELEASE_SHA}/scripts/next/deploy.sh" \
-    "/opt/marcedit-next/incoming/marcedit-next-${RELEASE_SHA}.tar.gz"
-curl -fsS http://127.0.0.1:8503/marcedit-next/api/v1/health
-```
-
-**Check:** the release deploy succeeds and health returns HTTP 200.
+new SHA. An installed SHA cannot be deployed again; roll forward with a new
+SHA. Each deployment after the first backs up the previous data. The first
+deployment creates no backup.
 
 **Deployer, on libtools2 as `roconnell`** — pass a backup name from
 `/opt/marcedit-next/backups/`, not a path.
@@ -268,12 +256,13 @@ sudo -u marcedit-next sh -c '
             printf "Unexpected read or write access: %s\n" "$path" >&2
             exit 1
         fi
-    done
+    done &&
+    ! test -x /var/www/html/marcedit-web/data
 '
 ```
 
-**Check:** the command exits successfully without reporting unexpected
-access.
+**Check:** the command succeeds only if production's DB, `.env` and `data/`
+are unreadable and unwritable, and `data/` is not traversable.
 
 ## 10. Remove the second service
 
@@ -281,26 +270,29 @@ access.
 validate and reload Apache before removing the included attestation file.
 
 ```bash
-apachectl configtest
-systemctl reload httpd
+apachectl configtest &&
+    systemctl reload httpd
 ```
 
 **Check:** configtest reports `Syntax OK` and Apache reload succeeds.
 
 **Root**
 
+Leave `httpd_can_network_connect` unchanged; production's Apache proxy may use it.
+
 ```bash
-systemctl disable --now marcedit-next-watchdog.timer marcedit-next.service
+systemctl disable --now marcedit-next-watchdog.timer \
+    marcedit-next-watchdog.service marcedit-next.service &&
 rm -f /etc/systemd/system/marcedit-next.service \
     /etc/systemd/system/marcedit-next-watchdog.service \
     /etc/systemd/system/marcedit-next-watchdog.timer \
-    /usr/local/libexec/marcedit-next-watchdog
-systemctl daemon-reload
+    /usr/local/libexec/marcedit-next-watchdog &&
+systemctl daemon-reload &&
 rm -f /etc/sudoers.d/marcedit-next \
     /etc/httpd/marcedit-next-attestation.conf \
-    /etc/marcedit-next.env
-rm -rf /opt/marcedit-next
-userdel marcedit-next
+    /etc/marcedit-next.env &&
+rm -rf /opt/marcedit-next &&
+userdel marcedit-next &&
 ! id marcedit-next
 ```
 
