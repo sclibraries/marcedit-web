@@ -1,10 +1,10 @@
 Title: ITS install, deploy and removal guide for the second service
 
-Status: In-Review
+Status: Completed
 Size: S
 Tier: major — deploy: the root steps ITS runs on libtools2
 Milestone: M2 — R1
-Base: the local `main` commit that marks this ticket Ready
+Base: d81719b
 Branch: codex/TASK-284
 Contract: docs/superpowers/specs/2026-11-24-r1-sign-in-second-service.md (local-only), "Service", "Deploying", "Host acceptance"
 After: TASK-283 (split from TASK-274 2026-12-04 after its plan check; findings 2–5, 7, 8, 10, 20 in marcedit-web-coordination/runs/TASK-274/findings.md)
@@ -71,7 +71,7 @@ Plan:
 - (S)
 
 Handoff:
--
+- Head e43f051 (build be86dbc + fix round 1). Host gates passed: full 2914 passed/45 skipped, API 94, deploy 55, Apache check, frontend 55. Private handoffs: marcedit-web-coordination/handoffs/TASK-284.md, TASK-284-fr1.md.
 
 Review:
--
+- Code review (Astra, Neon) BLOCKING on be86dbc; fix round 1 fixed 9 items (chained root blocks, fresh-install guard, upload cleanup, data/ traversal check, watchdog stop on removal, SELinux boolean kept, PyPI note, no repeated deploy block). 2 findings declined (crafted sidecar; before/after production measurements belong to TASK-275). Owner OK 2026-12-07; merged.
