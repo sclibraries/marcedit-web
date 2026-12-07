@@ -1,10 +1,10 @@
 Title: Apache snippet for the second service, checked on a real Apache
 
-Status: In-Review
+Status: Completed
 Size: M
 Tier: major — auth: decides which identity reaches the app
 Milestone: M2 — R1
-Base: the local `main` commit that marks this ticket Ready
+Base: 0c39956
 Branch: codex/TASK-283
 Contract: docs/superpowers/specs/2026-11-24-r1-sign-in-second-service.md (local-only), "Identity and access", "Host acceptance" 2
 After: TASK-274 (split from it 2026-12-04 after its plan check; findings 11–15, 21 in marcedit-web-coordination/runs/TASK-274/findings.md)
@@ -78,7 +78,7 @@ Plan:
 3. The client checks.
 
 Handoff:
--
+- Head 192e6e8 (build 4362b92, auto fix 2a2a94d, fix round 1). Gates: full suite 2914 passed / 45 skipped, API 94, deploy 55, Apache check 13/13, frontend 55. Private handoff: marcedit-web-coordination/handoffs/TASK-283.md, -fr1.md.
 
 Review:
--
+- Orchestrator, 2026-12-07: code read; snippet and attestation example match the ticket. Code review (Astra, Neon) BLOCKING: configtest used `apachectl configtest -f`, which ignores `-f` and tested the image's default config; fixed in fr1 with `httpd -t -f`, plus one combined forged-header request, single mount list and audit count, exact Basic scheme. TRACE secret-leak finding disproved on httpd 2.4.71. Negative controls on 192e6e8: invalid directive fails configtest; X-MarcEdit-User line removed fails signed-in /me. Notes for TASK-284/275: bare /marcedit-next 404s after sign-in; Basic stand-in vs mod_shib in the real vhost. Merged 25ba687.
