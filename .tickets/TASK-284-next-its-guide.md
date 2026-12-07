@@ -1,6 +1,6 @@
 Title: ITS install, deploy and removal guide for the second service
 
-Status: Ready
+Status: In-Review
 Size: S
 Tier: major — deploy: the root steps ITS runs on libtools2
 Milestone: M2 — R1
