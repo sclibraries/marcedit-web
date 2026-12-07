@@ -1,0 +1,7 @@
+[Unit]
+Description=Check the marcedit-next API health endpoint
+
+[Service]
+Type=oneshot
+User=root
+ExecStart=/usr/local/libexec/marcedit-next-watchdog
