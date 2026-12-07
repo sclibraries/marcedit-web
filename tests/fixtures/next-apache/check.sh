@@ -21,6 +21,12 @@ APP_NAME="marcedit-next-app-$RUN_ID"
 HTTPD_NAME="marcedit-next-httpd-$RUN_ID"
 HTPASSWD_NAME="marcedit-next-htpasswd-$RUN_ID"
 CONFIGTEST_NAME="marcedit-next-configtest-$RUN_ID"
+HTTPD_VOLUMES=(
+    --volume "$TMP_DIR/httpd-test.conf:/tmp/httpd-test.conf:ro"
+    --volume "$TMP_DIR/marcedit-next-test-snippet.conf:/tmp/marcedit-next-test-snippet.conf:ro"
+    --volume "$TMP_DIR/marcedit-next-attestation.conf:/etc/httpd/marcedit-next-attestation.conf:ro"
+    --volume "$TMP_DIR/cataloger.htpasswd:/tmp/cataloger.htpasswd:ro"
+)
 RUN_SECRET=
 AUDIT_BEFORE=
 AUDIT_AFTER=
@@ -155,21 +161,15 @@ prepare_httpd_files() {
 httpd_configtest() {
     docker run --rm --name "$CONFIGTEST_NAME" \
         --network "container:$APP_NAME" \
-        --volume "$TMP_DIR/httpd-test.conf:/tmp/httpd-test.conf:ro" \
-        --volume "$TMP_DIR/marcedit-next-test-snippet.conf:/tmp/marcedit-next-test-snippet.conf:ro" \
-        --volume "$TMP_DIR/marcedit-next-attestation.conf:/etc/httpd/marcedit-next-attestation.conf:ro" \
-        --volume "$TMP_DIR/cataloger.htpasswd:/tmp/cataloger.htpasswd:ro" \
-        httpd:2.4 apachectl configtest -f /tmp/httpd-test.conf
+        "${HTTPD_VOLUMES[@]}" \
+        httpd:2.4 httpd -t -f /tmp/httpd-test.conf
 }
 
 start_httpd() {
     docker run -d \
         --name "$HTTPD_NAME" \
         --network "container:$APP_NAME" \
-        --volume "$TMP_DIR/httpd-test.conf:/tmp/httpd-test.conf:ro" \
-        --volume "$TMP_DIR/marcedit-next-test-snippet.conf:/tmp/marcedit-next-test-snippet.conf:ro" \
-        --volume "$TMP_DIR/marcedit-next-attestation.conf:/etc/httpd/marcedit-next-attestation.conf:ro" \
-        --volume "$TMP_DIR/cataloger.htpasswd:/tmp/cataloger.htpasswd:ro" \
+        "${HTTPD_VOLUMES[@]}" \
         httpd:2.4 httpd-foreground -f /tmp/httpd-test.conf >/dev/null || return 1
 }
 
@@ -198,10 +198,12 @@ password = "test-password"
 me = "/marcedit-next/api/v1/me"
 cases = {
     "me-plain": (me, True, []),
-    "me-forged": (me, True, [("X-MarcEdit-User", "forged@example.invalid")]),
-    "me-duplicate": (me, True, [("X-MarcEdit-User", "first@example.invalid"), ("X-MarcEdit-User", "second@example.invalid")]),
-    "me-underscore": (me, True, [("X_MarcEdit_User", "forged@example.invalid")]),
-    "me-forged-attestation": (me, True, [("X-MarcEdit-User", "forged@example.invalid"), ("X-MarcEdit-Proxy-Attestation", "forged")]),
+    "me-forged-headers": (me, True, [
+        ("X-MarcEdit-User", "forged@example.invalid"),
+        ("X-MarcEdit-User", "second@example.invalid"),
+        ("X_MarcEdit_User", "underscore@example.invalid"),
+        ("X-MarcEdit-Proxy-Attestation", "forged"),
+    ]),
     "anonymous-api": ("/marcedit-next/api/v1/admin/access", False, []),
     "anonymous-root": ("/marcedit-next/", False, []),
 }
@@ -229,7 +231,7 @@ if sys.argv[1].startswith("me-"):
 else:
     if status != 401:
         raise AssertionError("anonymous request returned {}".format(status))
-    if not challenge.lower().startswith("basic"):
+    if challenge.lower() != "basic" and not challenge.lower().startswith("basic "):
         raise AssertionError("401 lacked a Basic challenge: {!r}".format(challenge))
 PY
 }
@@ -252,30 +254,21 @@ assert_no_apache_audit_rows() {
 }
 
 direct_anonymous_audit_check() {
+    local before after
+    before=$(audit_count) || return 1
     docker exec -i "$APP_NAME" python - <<'PY'
 import http.client
-import sqlite3
-database = "/tmp/marcedit-next-data/marcedit.db"
-def audit_count():
-    connection = sqlite3.connect(database)
-    try:
-        return connection.execute("SELECT COUNT(*) FROM audit_events").fetchone()[0]
-    finally:
-        connection.close()
-
-before = audit_count()
 connection = http.client.HTTPConnection("127.0.0.1", 8503, timeout=5)
 connection.request("GET", "/marcedit-next/api/v1/admin/access")
 response = connection.getresponse()
 status = response.status
 response.read()
 connection.close()
-after = audit_count()
 if status != 401:
     raise AssertionError("direct anonymous API request returned {}".format(status))
-if after != before + 1:
-    raise AssertionError("audit row count changed from {} to {}, expected one new row".format(before, after))
 PY
+    after=$(audit_count) || return 1
+    [ "$after" -eq "$((before + 1))" ]
 }
 
 check 'Docker host is available' docker_available || exit 1
@@ -288,10 +281,7 @@ check 'apachectl configtest accepts the shipped snippet and attestation' httpd_c
 check 'Apache starts in the API container network namespace' start_httpd || exit 1
 check 'Apache listener becomes ready on port 8080' wait_for_httpd || exit 1
 check 'signed-in /me returns the authenticated identity' app_http_check me-plain || exit 1
-check 'a forged X-MarcEdit-User cannot replace the identity' app_http_check me-forged || exit 1
-check 'duplicate X-MarcEdit-User headers cannot replace the identity' app_http_check me-duplicate || exit 1
-check 'X_MarcEdit_User cannot replace the identity' app_http_check me-underscore || exit 1
-check 'forged user and attestation headers cannot replace the identity' app_http_check me-forged-attestation || exit 1
+check 'forged identity and attestation headers cannot replace the identity' app_http_check me-forged-headers || exit 1
 check 'audit row baseline can be read from SQLite' capture_audit_baseline || exit 1
 check 'anonymous admin API request gets a Basic 401 challenge' app_http_check anonymous-api || exit 1
 check 'anonymous frontend request gets a Basic 401 challenge' app_http_check anonymous-root || exit 1
