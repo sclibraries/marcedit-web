@@ -1,10 +1,10 @@
 Title: Service unit, sudoers and watchdog for the second service
 
-Status: In-Review
+Status: Completed
 Size: S
 Tier: major — deploy
 Milestone: M2 — R1
-Base: the local `main` commit that marks this ticket Ready
+Base: cbd7eb1
 Branch: codex/TASK-274
 Contract: docs/superpowers/specs/2026-11-24-r1-sign-in-second-service.md (local-only), "Service", "Configuration", "Deploying"
 After: TASK-282. Split 2026-12-04 after its plan check (findings: marcedit-web-coordination/runs/TASK-274/findings.md) into this ticket, TASK-283 (Apache) and TASK-284 (ITS guide). The scripts call exactly `sudo -n /bin/systemctl stop|start marcedit-next.service` (`scripts/next/service.sh:6,10`) and probe `http://127.0.0.1:8503/marcedit-next/api/v1/health` (`service.sh:3`). Owner, 2026-12-04: the environment file is `/etc/marcedit-next.env`, root 0600 (decision `2026-12-04-next-env-file-location.md`).
@@ -94,7 +94,7 @@ Plan:
 - (S)
 
 Handoff:
--
+- Head bcfe37f (build 515aa13 + fix round 1). Gates: full suite 2914 passed / 45 skipped, API 94, deploy 55, frontend 55. Private handoff: marcedit-web-coordination/handoffs/TASK-274.md, -fr1.md.
 
 Review:
--
+- Orchestrator, 2026-12-07: code read. Code review (Astra) BLOCKING: 8 of 12 fixed in fr1 (unit refuses a symlinked data dir, watchdog probe skips proxies and checks curl's exit, section-aware unit tests, stricter sudoers and curl-argument tests); 4 declined (loopback reach of 8501 needs production's secret, missing curl, failures spanning a deploy, test wording/helper notes). Neon unavailable (quota); fr1 not re-reviewed. Merged 6f6482d.
