@@ -1,6 +1,6 @@
 Title: ITS install, deploy and removal guide for the second service
 
-Status: Todo
+Status: Ready
 Size: S
 Tier: major — deploy: the root steps ITS runs on libtools2
 Milestone: M2 — R1
@@ -36,7 +36,10 @@ Scope:
      (match the paths deploy.sh really takes); check `/health` on loopback.
   7. As root, after a release answers: Apache snippet into the :443 vhost and
      the attestation file (same secret as the env file), `apachectl
-     configtest`, reload; sign in at `/marcedit-next/`.
+     configtest`, reload; sign in at `/marcedit-next/`
+     (with the trailing slash: bare `/marcedit-next` answers 404 after sign-in,
+     TASK-283 review). Install the example first, then put the secret in the
+     installed copy only, never in the checked-out example (TASK-283 review).
   8. Deployer, later: deploy (an installed SHA can't be deployed again; roll
      forward with a new SHA), `rollback.sh <backup name>` (a name in
      `backups/`, not a path; the first deploy makes no backup, so there is
