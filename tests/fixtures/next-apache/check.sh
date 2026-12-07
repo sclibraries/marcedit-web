@@ -159,7 +159,7 @@ httpd_configtest() {
         --volume "$TMP_DIR/marcedit-next-test-snippet.conf:/tmp/marcedit-next-test-snippet.conf:ro" \
         --volume "$TMP_DIR/marcedit-next-attestation.conf:/etc/httpd/marcedit-next-attestation.conf:ro" \
         --volume "$TMP_DIR/cataloger.htpasswd:/tmp/cataloger.htpasswd:ro" \
-        httpd:2.4 apachectl -f /tmp/httpd-test.conf configtest
+        httpd:2.4 apachectl configtest -f /tmp/httpd-test.conf
 }
 
 start_httpd() {
