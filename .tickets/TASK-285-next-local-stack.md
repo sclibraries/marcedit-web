@@ -22,7 +22,7 @@ Scope:
   - `api` (`python:3.9-slim`): installs `requirements-api.txt`, runs
     `python -m marcedit_web.api` with the settings production's env file
     uses (`deploy/next/marcedit-next.env.example`): `MARCEDIT_WEB_PROD=1`,
-    `MARCEDIT_WEB_PUBLIC_URL=http://localhost:8080/marcedit-next/`,
+    `MARCEDIT_WEB_PUBLIC_URL=https://localhost:8443/marcedit-next/`,
     `MARCEDIT_WEB_DATA_ROOT` on a named volume,
     `MARCEDIT_WEB_ADMIN_EMAILS=admin@example.invalid`, and the proxy secret
     from the generated local file. Starts after `frontend` completes.
@@ -31,12 +31,17 @@ Scope:
     `tests/fixtures/next-apache/httpd-test.conf`. The snippet proxies to
     `127.0.0.1:8503`, so `httpd` shares the `api` service's network
     (`network_mode: service:api`), as the check does with
-    `--network container:`. Port 8080 is published on `127.0.0.1` only;
-    8503 is not published.
+    `--network container:`. Production mode requires an HTTPS public URL,
+    so `httpd` serves HTTPS on 8443 with a self-signed certificate:
+    `scripts/next/local-httpd.conf` includes
+    `tests/fixtures/next-apache/httpd-test.conf` and adds `mod_ssl`,
+    `mod_socache_shmcb`, `Listen 8443` and an SSL virtual host. Port 8443
+    is published on `127.0.0.1` only; 8080 and 8503 are not published.
 - `scripts/next/local-stack.sh up|down`:
   - `up` writes `.local/next/` (gitignored, rewritten on every `up`): a
     fresh secret (`openssl rand -hex 32`, file mode 0600, never printed),
-    the filled attestation file, the Basic-auth snippet, and an htpasswd
+    a self-signed certificate and key for `localhost` and `127.0.0.1`
+    (`openssl req -x509`), the filled attestation file, the Basic-auth snippet, and an htpasswd
     file with two users, `admin@example.invalid` and
     `cataloger@example.invalid`, password `local-password`. Then
     `docker compose -f docker-compose.next.yml -p marcedit-next-local up -d`,
@@ -45,7 +50,7 @@ Scope:
   - `down` runs `compose down` and keeps the data volume.
   - The project name and host port come from `COMPOSE_PROJECT_NAME`
     (default `marcedit-next-local`) and `MARCEDIT_NEXT_LOCAL_PORT`
-    (default 8080; `MARCEDIT_WEB_PUBLIC_URL` follows it), so the smoke gate
+    (default 8443; `MARCEDIT_WEB_PUBLIC_URL` follows it), so the smoke gate
     can run while the owner's stack is up.
 - Move the snippet-to-Basic-auth transform and the attestation fill out of
   `tests/fixtures/next-apache/check.sh` into `scripts/next/local-apache.sh`,
@@ -68,7 +73,8 @@ Out of scope:
 
 Likely files:
 - `docker-compose.next.yml` (new)
-- `scripts/next/local-stack.sh` (new), `scripts/next/local-apache.sh` (new)
+- `scripts/next/local-stack.sh` (new), `scripts/next/local-apache.sh` (new),
+  `scripts/next/local-httpd.conf` (new)
 - `tests/fixtures/next-local/check.sh` (new folder: the local stack's
   smoke gate, beside `next-apache/`)
 - `tests/fixtures/next-apache/check.sh`
@@ -76,15 +82,15 @@ Likely files:
 
 Acceptance tests:
 1. After `up` on a clean tree, signing in through `httpd` at
-   `http://127.0.0.1:8080/marcedit-next/` as `admin@example.invalid` serves
+   `https://localhost:8443/marcedit-next/` as `admin@example.invalid` serves
    the frontend's `index.html`, and `/marcedit-next/api/v1/me` returns that
    email with the admin role. This proves the whole chain (Apache sign-in,
    attestation, API, built frontend) works as it will on libtools2.
 2. `cataloger@example.invalid` signs in and `/me` returns that email
    without the admin role, so the access gate can be tried with a second
    person (R2 needs two users to share a job).
-3. From the host, port 8503 refuses connections and 8080 answers only on
-   `127.0.0.1`. Only Apache may set the user header, as on libtools2.
+3. From the host, ports 8503 and 8080 refuse connections and 8443 is
+   bound only on `127.0.0.1`. Only Apache may set the user header, as on libtools2.
 4. The data survives `down` then `up`: an `audit_events` row written
    before (an anonymous direct request inside the `api` container, as the
    Apache check does) is still counted after. The owner tests across days.
