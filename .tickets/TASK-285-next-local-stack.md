@@ -43,14 +43,18 @@ Scope:
     waits for `/marcedit-next/api/v1/health` through `httpd`, and prints
     the URL and the two logins.
   - `down` runs `compose down` and keeps the data volume.
+  - The project name and host port come from `COMPOSE_PROJECT_NAME`
+    (default `marcedit-next-local`) and `MARCEDIT_NEXT_LOCAL_PORT`
+    (default 8080; `MARCEDIT_WEB_PUBLIC_URL` follows it), so the smoke gate
+    can run while the owner's stack is up.
 - Move the snippet-to-Basic-auth transform and the attestation fill out of
   `tests/fixtures/next-apache/check.sh` into `scripts/next/local-apache.sh`,
   sourced by both scripts, so the rule lives in one place. The check's
   behavior doesn't change.
 - `tests/fixtures/next-local/check.sh`: the smoke gate (acceptance tests
   1–4). Like the Apache check, it extracts `git archive HEAD` into a
-  `mktemp -d` folder and runs `local-stack.sh up` there under its own
-  compose project name (so it never touches the owner's
+  `mktemp -d` folder and runs `local-stack.sh up` there with its own
+  project name and a free port (so it never touches the owner's
   `marcedit-next-local` stack), and removes its containers, volume and
   folder on every exit.
 - `.gitignore`: `.local/`. `README.md` "Local development": up to 6 lines
