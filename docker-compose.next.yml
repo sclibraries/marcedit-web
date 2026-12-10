@@ -1,0 +1,52 @@
+services:
+  frontend:
+    image: node:24-slim
+    working_dir: /app/frontend
+    volumes:
+      - .:/app
+    command: sh -c 'npm ci && npm run build'
+    restart: "no"
+
+  api:
+    image: python:3.9-slim
+    working_dir: /app
+    volumes:
+      - .:/app:ro
+      - next-local-data:/var/lib/marcedit-next
+    env_file:
+      - .local/next/api.env
+    environment:
+      MARCEDIT_WEB_PROD: "1"
+      MARCEDIT_WEB_PUBLIC_URL: https://localhost:${MARCEDIT_NEXT_LOCAL_PORT:-8443}/marcedit-next/
+      MARCEDIT_WEB_DATA_ROOT: /var/lib/marcedit-next
+      MARCEDIT_WEB_ADMIN_EMAILS: admin@example.invalid
+      MARCEDIT_WEB_PORT: "8503"
+    command: >
+      sh -c 'python -m pip install --disable-pip-version-check --no-cache-dir -r requirements-api.txt &&
+      mkdir -p "$$MARCEDIT_WEB_DATA_ROOT" && exec python -m marcedit_web.api'
+    ports:
+      - "127.0.0.1:${MARCEDIT_NEXT_LOCAL_PORT:-8443}:8443"
+    depends_on:
+      frontend:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  httpd:
+    image: httpd:2.4
+    network_mode: service:api
+    volumes:
+      - ./.local/next/httpd-test-snippet.conf:/tmp/marcedit-next-test-snippet.conf:ro
+      - ./.local/next/marcedit-next-attestation.conf:/etc/httpd/marcedit-next-attestation.conf:ro
+      - ./tests/fixtures/next-apache/httpd-test.conf:/tmp/httpd-test.conf:ro
+      - ./.local/next/cataloger.htpasswd:/tmp/cataloger.htpasswd:ro
+      - ./scripts/next/local-httpd.conf:/tmp/local-httpd.conf:ro
+      - ./.local/next/local-cert.pem:/etc/httpd/local-cert.pem:ro
+      - ./.local/next/local-key.pem:/etc/httpd/local-key.pem:ro
+    command: httpd-foreground -f /tmp/local-httpd.conf
+    depends_on:
+      api:
+        condition: service_started
+    restart: unless-stopped
+
+volumes:
+  next-local-data:

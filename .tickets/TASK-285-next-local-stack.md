@@ -1,6 +1,6 @@
 Title: Local OrbStack stack for the new app (API, frontend, Apache stand-in)
 
-Status: Ready
+Status: In-Review
 Size: M
 Tier: normal — local tooling only; no app, production or deploy file changes
 Milestone: M2 — R1

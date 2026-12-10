@@ -36,6 +36,12 @@ streamlit run marcedit_web/App.py
 
 The app loads at `http://localhost:8501/`.
 
+For the API/frontend stack, run `bash scripts/next/local-stack.sh up` and stop it with
+`bash scripts/next/local-stack.sh down`. Open `https://localhost:8443/marcedit-next/`
+and accept its self-signed certificate. Sign in as `admin@example.invalid` or
+`cataloger@example.invalid` (password `local-password`). Wipe local data with
+`docker compose --env-file /dev/null -f docker-compose.next.yml -p marcedit-next-local down -v`.
+
 **Private Docker UI review always requires Google authentication.** Do not
 disable or bypass authentication for local review of Tasks, Jobs, Operations,
 or other private workflows. Copy `.streamlit/secrets.toml.example` to
