@@ -1,10 +1,10 @@
 Title: Local OrbStack stack for the new app (API, frontend, Apache stand-in)
 
-Status: In-Review
+Status: Completed
 Size: M
 Tier: normal — local tooling only; no app, production or deploy file changes
 Milestone: M2 — R1
-Base: the local `main` commit that adds this ticket
+Base: f6dc93b (scope amended 3c84de9: HTTPS)
 Branch: codex/TASK-285
 
 Why:
@@ -113,7 +113,7 @@ Plan:
    (`check` helper, `mktemp -d`, cleanup trap); `.gitignore`, `README.md`.
 
 Handoff:
-- (orchestrator fills in after the check)
+- Head 6cd0b6d. Host gates passed: full suite, API, deploy files, Apache check, new local-stack check, frontend. Private handoffs: marcedit-web-coordination/handoffs/TASK-285*.md.
 
 Review:
-- (orchestrator fills in)
+- Worker stopped on the ticket's http:// URL (production mode requires HTTPS); answered with a self-signed local HTTPS vhost, no app change. Auto fix round replaced a whole-host port check with `docker port` checks on the stack. Follow-up: gitignore `frontend/dist/` in the first R2 frontend ticket. Owner OK 2026-12-10; merged.
