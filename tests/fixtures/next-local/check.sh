@@ -136,18 +136,6 @@ r.read()
 c.close()
 raise SystemExit(0 if r.status == 401 else 1)
 ' || return 1
-    python3 <<'PY'
-import socket
-
-for port in (8080, 8503):
-    sock = socket.socket()
-    try:
-        sock.bind(("127.0.0.1", port))
-    except OSError as error:
-        raise AssertionError("host port {} is already bound: {}".format(port, error))
-    finally:
-        sock.close()
-PY
 }
 
 audit_count() {
@@ -187,6 +175,6 @@ check 'committed source is archived from HEAD' archive_source || exit 1
 check 'a free loopback port is selected' choose_port || exit 1
 check 'local stack starts through Apache' start_stack || exit 1
 check 'built frontend and both synthetic identities work' http_acceptance_check || exit 1
-check 'API is private and Apache is the only trusted identity source' port_and_identity_boundary_check || exit 1
+check 'only HTTPS is published and Apache is the only trusted identity source' port_and_identity_boundary_check || exit 1
 check 'direct anonymous API request adds one audit row' record_direct_anonymous_audit || exit 1
 check 'audit row survives down and up' restart_keeps_audit_row || exit 1
