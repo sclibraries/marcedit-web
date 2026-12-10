@@ -12,6 +12,8 @@ cd "$ROOT" || {
     exit 1
 }
 
+source "$ROOT/scripts/next/local-apache.sh"
+
 TMP_DIR=$(mktemp -d "${TMPDIR:-/tmp}/marcedit-next-apache.XXXXXX") || {
     printf 'FAIL: create temporary directory\n' >&2
     exit 1
@@ -109,45 +111,13 @@ wait_for_api() {
 }
 
 prepare_httpd_files() {
-    awk -v secret="$RUN_SECRET" '
-        {
-            replaced = gsub(/REPLACE_WITH_SECRET/, secret)
-            total += replaced
-            print
-        }
-        END {
-            if (total != 1) {
-                exit 1
-            }
-        }
-    ' "$TMP_DIR/source/deploy/next/marcedit-next-attestation.conf.example" \
-        > "$TMP_DIR/marcedit-next-attestation.conf" || return 1
+    fill_next_attestation \
+        "$TMP_DIR/source/deploy/next/marcedit-next-attestation.conf.example" \
+        "$TMP_DIR/marcedit-next-attestation.conf" "$RUN_SECRET" || return 1
 
-    awk '
-        $0 == "    AuthType shibboleth" {
-            auth_type += 1
-            print "    AuthType Basic"
-            print "    AuthName \"MARCEDIT next test\""
-            print "    AuthUserFile /tmp/cataloger.htpasswd"
-            next
-        }
-        $0 == "    ShibRequestSetting requireSession 1" {
-            shib_setting += 1
-            next
-        }
-        $0 == "    Require shib-session" {
-            shib_require += 1
-            print "    Require valid-user"
-            next
-        }
-        { print }
-        END {
-            if (auth_type != 1 || shib_setting != 1 || shib_require != 1) {
-                exit 1
-            }
-        }
-    ' "$TMP_DIR/source/deploy/next/marcedit-next.conf.snippet" \
-        > "$TMP_DIR/marcedit-next-test-snippet.conf" || return 1
+    make_next_basic_auth_snippet \
+        "$TMP_DIR/source/deploy/next/marcedit-next.conf.snippet" \
+        "$TMP_DIR/marcedit-next-test-snippet.conf" || return 1
 
     cp "$TMP_DIR/source/tests/fixtures/next-apache/httpd-test.conf" \
         "$TMP_DIR/httpd-test.conf" || return 1
