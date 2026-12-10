@@ -27,6 +27,10 @@ are the source of truth.
    R7 diff, dedupe, conversions, reports; R8 build-by-example and task
    assistant; R9 rehearsals and switchover; R10 delete Streamlit. Tickets
    are written milestone by milestone.
+   Nothing goes on libtools2 until after the R5 checkpoint (owner,
+   2026-12-10): each milestone is tested on the local OrbStack stack
+   (TASK-285), R1 closes there, and TASK-275 with R1's real-host checks
+   moves to just before R5.
 4. **M3 — Code health**
    Low-risk Codex work: dead code, docstrings, tests, the supply-chain
    lockfile. TASK-098 and TASK-145 are close-out reviews that may need
@@ -71,9 +75,7 @@ are the source of truth.
 | --- | --- | --- | --- |
 | [TASK-103-canned-cataloger-record-actions](.tickets/TASK-103-canned-cataloger-record-actions.md) | TASK-103 — Canned cataloger record actions | Todo |  |
 | [TASK-134-diff-uploader-widget-memory](.tickets/TASK-134-diff-uploader-widget-memory.md) | Release Diff page uploader widget memory after ingest | Todo |  |
-| [TASK-274-next-units-apache](.tickets/TASK-274-next-units-apache.md) | Service unit, sudoers and watchdog for the second service | Ready | S |
-| [TASK-283-next-apache](.tickets/TASK-283-next-apache.md) | Apache snippet for the second service, checked on a real Apache | Todo | M |
-| [TASK-284-next-its-guide](.tickets/TASK-284-next-its-guide.md) | ITS install, deploy and removal guide for the second service | Todo | S |
+| [TASK-285-next-local-stack](.tickets/TASK-285-next-local-stack.md) | Local OrbStack stack for the new app (API, frontend, Apache stand-in) | Ready | M |
 
 ### M3 — Code health
 
